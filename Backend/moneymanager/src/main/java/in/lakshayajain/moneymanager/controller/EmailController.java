@@ -2,6 +2,7 @@ package in.lakshayajain.moneymanager.controller;
 
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
 import in.lakshayajain.moneymanager.service.*;
+import in.lakshayajain.moneymanager.util.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,7 +33,7 @@ public class EmailController {
         excelService.writeIncomesToExcel(baos, incomeService.getCurrentMonthIncomesForCurrentUser());
         emailService.sendEmailWithAttachment(profile.getEmail(),
                 "Your Income Excel Report",
-                "Please find attached your income report",
+                attachmentNote(profile, "income"),
                 baos.toByteArray(),
                 "income.xlsx");
         return ResponseEntity.ok(buildSuccessResponse("Income report sent successfully to " + profile.getEmail()));
@@ -46,10 +47,16 @@ public class EmailController {
         emailService.sendEmailWithAttachment(
                 profile.getEmail(),
                 "Your Expense Excel Report",
-                "Please find attached your expense report.",
+                attachmentNote(profile, "expenses"),
                 baos.toByteArray(),
                 "expenses.xlsx");
         return ResponseEntity.ok(buildSuccessResponse("Expense report sent successfully to " + profile.getEmail()));
+    }
+
+    private String attachmentNote(ProfileEntity profile, String what) {
+        return EmailLayout.page(profile.getFullName(), "Your " + what + " for this month",
+                EmailLayout.paragraph("The Excel file is attached."),
+                "You asked for this file from Money Manager.");
     }
 
     private Map<String, Object> buildSuccessResponse(String message) {
