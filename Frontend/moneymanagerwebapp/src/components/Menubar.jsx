@@ -1,5 +1,5 @@
 import { useContext, useRef, useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { AppContext } from "../context/AppContext.jsx";
 import { User, LogOut, ChevronDown, Menu } from "lucide-react";
 

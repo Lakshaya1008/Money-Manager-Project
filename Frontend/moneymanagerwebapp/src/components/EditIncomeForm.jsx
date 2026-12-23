@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import PropTypes from "prop-types";
 import EmojiPickerPopup from "./EmojiPickerPopup.jsx";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 
 const EditIncomeForm = ({ income, onSave, categories = [] }) => {
     const [name, setName] = useState("");

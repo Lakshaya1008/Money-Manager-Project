@@ -15,11 +15,13 @@ export default defineConfig({
       },
     },
     // Optimize chunk size
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom', 'react-router-dom'],
-          charts: ['recharts'],
+        codeSplitting: {
+          groups: [
+            { name: 'vendor', test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/, priority: 2 },
+            { name: 'charts', test: /node_modules[\\/]recharts[\\/]/, priority: 1 },
+          ],
         },
       },
     },

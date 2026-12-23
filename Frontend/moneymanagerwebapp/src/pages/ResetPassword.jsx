@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {Link, useNavigate, useSearchParams} from "react-router-dom";
+import {Link, useNavigate, useSearchParams} from "react-router";
 import {assets} from "../assets/assets.js";
 import Input from "../components/Input.jsx";
 import axiosConfig from "../util/axiosConfig.jsx";

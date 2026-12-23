@@ -1,6 +1,6 @@
 import {useContext, useEffect} from "react";
 import {AppContext} from "../context/AppContext.jsx";
-import {useNavigate} from "react-router-dom";
+import {useNavigate} from "react-router";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 

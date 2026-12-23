@@ -2,7 +2,7 @@ import {useContext} from "react";
 import {AppContext} from "../context/AppContext.jsx";
 import {User} from "lucide-react";
 import {SIDE_BAR_DATA} from "../assets/assets.js";
-import {useNavigate} from "react-router-dom";
+import {useNavigate} from "react-router";
 
 // onNavigate — optional callback called after navigating (used by mobile drawer to close itself)
 const Sidebar = ({activeMenu, onNavigate}) => {
