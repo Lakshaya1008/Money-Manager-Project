@@ -26,7 +26,7 @@ export const useUser = () => {
                     updateUser(response.data); // was setUser — which was undefined
                 }
 
-            }catch (error) {
+            } catch {
                 if (isMounted) {
                     clearUser();
                     navigate("/login");

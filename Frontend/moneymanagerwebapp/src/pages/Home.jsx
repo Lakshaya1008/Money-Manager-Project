@@ -48,6 +48,7 @@ const Home = () => {
 
     useEffect(() => {
         fetchDashboardData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once when the page opens
     }, []);
 
     return (
@@ -89,14 +90,13 @@ const Home = () => {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
                         <RecentTransactions
                             transactions={dashboardData?.recentTransactions}
-                            onMore={() => navigate("/expense")}
+                            onMore={() => navigate("/filter")}
                         />
 
                         <FinanceOverview
-                            totalBalance={dashboardData?.totalBalance || 0}
-                            totalIncome={dashboardData?.totalIncome || 0}
-                            totalExpense={dashboardData?.totalExpense || 0}
-                        />
+                        expenseByCategory={dashboardData?.expenseByCategory || []}
+                        totalExpense={dashboardData?.totalExpense || 0}
+                    />
 
                         <Transactions
                             transactions={dashboardData?.recent5Expenses || []}

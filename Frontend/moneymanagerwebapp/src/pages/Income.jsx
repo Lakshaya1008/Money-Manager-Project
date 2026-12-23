@@ -16,6 +16,7 @@ const Income = () => {
 
     const [incomeData, setIncomeData] = useState([]);
     const [categories, setCategories] = useState([]);
+    const [categoriesFailed, setCategoriesFailed] = useState(false);
     const [loading, setLoading] = useState(false);
     const [openAddModal, setOpenAddModal] = useState(false);
     const [editModal, setEditModal] = useState({ show: false, income: null });
@@ -38,12 +39,17 @@ const Income = () => {
         try {
             const response = await axiosConfig.get(API_ENDPOINTS.GET_CATEGORY_BY_TYPE("INCOME"));
             setCategories(response.data || []);
-        } catch { /* silent */ }
+            setCategoriesFailed(false);
+        } catch {
+            setCategoriesFailed(true);
+            toast.error("Failed to load categories");
+        }
     };
 
     useEffect(() => {
         fetchIncomeData();
         fetchCategories();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once when the page opens
     }, []);
 
     const handleAddIncome = async (income) => {
@@ -124,7 +130,7 @@ const Income = () => {
 
     const handleEmailReport = async () => {
         try {
-            await axiosConfig.get(API_ENDPOINTS.EMAIL_INCOME_EXCEL);
+            await axiosConfig.post(API_ENDPOINTS.EMAIL_INCOME_EXCEL);
             toast.success("Income report sent to your email!");
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to send email report");
@@ -147,7 +153,7 @@ const Income = () => {
                     />
 
                     <Modal isOpen={openAddModal} onClose={() => setOpenAddModal(false)} title="Add Income">
-                        <AddIncomeForm onAddIncome={handleAddIncome} categories={categories} />
+                        <AddIncomeForm onAddIncome={handleAddIncome} categories={categories} categoriesFailed={categoriesFailed} />
                     </Modal>
 
                     <Modal

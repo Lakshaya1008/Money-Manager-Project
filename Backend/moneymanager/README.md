@@ -198,7 +198,7 @@ export BREVO_API_KEY=xkeysib-your-brevo-api-key
 export BREVO_SENDER_EMAIL=noreply@yourdomain.com
 export CORS_ALLOWED_ORIGINS=http://localhost:5173
 export FRONTEND_URL=http://localhost:5173
-export ACTIVATION_BASE_URL=http://localhost:8081
+export ACTIVATION_BASE_URL=http://localhost:5173
 ```
 </details>
 
@@ -214,7 +214,7 @@ $env:BREVO_API_KEY="xkeysib-your-brevo-api-key"
 $env:BREVO_SENDER_EMAIL="noreply@yourdomain.com"
 $env:CORS_ALLOWED_ORIGINS="http://localhost:5173"
 $env:FRONTEND_URL="http://localhost:5173"
-$env:ACTIVATION_BASE_URL="http://localhost:8081"
+$env:ACTIVATION_BASE_URL="http://localhost:5173"
 ```
 </details>
 
@@ -258,7 +258,7 @@ curl http://localhost:8081/api/v1.0/health
 | **Application URLs** ||||
 | `CORS_ALLOWED_ORIGINS` | ✅ | — | Comma-separated frontend origins (e.g. `https://yourapp.com`) |
 | `FRONTEND_URL` | ✅ | — | Frontend URL used in notification email links |
-| `ACTIVATION_BASE_URL` | ✅ | — | Base URL for account activation and password reset links |
+| `ACTIVATION_BASE_URL` | ✅ | — | Frontend address, used in account activation and password reset links |
 | **Server** ||||
 | `SERVER_PORT` | ❌ | `8081` | Application port |
 | `LOG_LEVEL_ROOT` | ❌ | `INFO` | Root logging level |
@@ -310,9 +310,8 @@ curl http://localhost:8081/api/v1.0/health
 | `POST` | `/filter` | Filter transactions by date, keyword, sort |
 | `GET` | `/excel/download/income` | Download income as `.xlsx` |
 | `GET` | `/excel/download/expense` | Download expenses as `.xlsx` |
-| `GET` | `/email/income-excel` | Email income report to logged-in user |
-| `GET` | `/email/expense-excel` | Email expense report to logged-in user |
-| `GET` | `/email/test` | Send a test email |
+| `POST` | `/email/income-excel` | Email income report to logged-in user |
+| `POST` | `/email/expense-excel` | Email expense report to logged-in user |
 
 ### Example Requests
 
@@ -430,7 +429,7 @@ docker run -d \
   -e EMAIL_USE_API=true \
   -e CORS_ALLOWED_ORIGINS=https://your-frontend.com \
   -e FRONTEND_URL=https://your-frontend.com \
-  -e ACTIVATION_BASE_URL=https://api.your-domain.com \
+  -e ACTIVATION_BASE_URL=https://your-frontend-domain.com \
   money-manager:latest
 ```
 
@@ -465,7 +464,7 @@ docker logs -f money-manager
 moneymanager/
 ├── src/
 │   ├── main/
-│   │   ├── java/in/bushansirgur/moneymanager/
+│   │   ├── java/in/lakshayajain/moneymanager/
 │   │   │   ├── MoneymanagerApplication.java    # Entry point
 │   │   │   ├── config/
 │   │   │   │   ├── SecurityConfig.java         # CORS, JWT filter chain
@@ -547,3 +546,15 @@ This project is licensed under the **MIT License** — see the [LICENSE](LICENSE
   <br />
   <a href="#-money-manager-api">Back to Top ↑</a>
 </p>
+
+## Database changes
+
+Flyway applies the files in `src/main/resources/db/migration` when the app starts. A database that already has tables is treated as version 1. Add a new file for every change; never edit one that has been applied.
+
+## API documentation
+
+With the app running locally, open `http://localhost:8081/api/v1.0/swagger-ui.html`. It is turned off in production.
+
+## Tests
+
+`./mvnw test` needs Docker, which it uses to start a temporary PostgreSQL.

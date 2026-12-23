@@ -1,9 +1,11 @@
+import {todayInputValue} from "../util/util.js";
 import { useState, useEffect } from "react";
 import PropTypes from "prop-types";
 import EmojiPickerPopup from "./EmojiPickerPopup.jsx";
 import { Link } from "react-router";
 
 const EditIncomeForm = ({ income, onSave, categories = [] }) => {
+    const [saving, setSaving] = useState(false);
     const [name, setName] = useState("");
     const [amount, setAmount] = useState("");
     const [categoryId, setCategoryId] = useState("");
@@ -24,13 +26,18 @@ const EditIncomeForm = ({ income, onSave, categories = [] }) => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        // Send the date only if it was changed, and keep the time the entry already had.
+        const oldDay = income.date?.split("T")[0];
+        const newDate = date && date !== oldDay ? `${date}T${income.date?.split("T")[1] || "00:00:00"}` : undefined;
+        setSaving(true);
         await onSave({
             name: name.trim(),
             amount: parseFloat(amount),
             categoryId: parseInt(categoryId),
-            date: date || undefined,
+            date: newDate,
             icon: icon || undefined,
         });
+        setSaving(false);
     };
 
     return (
@@ -101,6 +108,7 @@ const EditIncomeForm = ({ income, onSave, categories = [] }) => {
                 <input
                     type="date"
                     id="editIncomeDate"
+                    max={[todayInputValue(), income.date?.split("T")[0] || ""].sort().pop()}
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
@@ -110,7 +118,7 @@ const EditIncomeForm = ({ income, onSave, categories = [] }) => {
             <div className="flex justify-end">
                 <button
                     type="submit"
-                    disabled={categories.length === 0}
+                    disabled={saving || categories.length === 0}
                     className="px-6 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     Save Changes

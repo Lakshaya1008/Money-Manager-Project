@@ -1,0 +1,322 @@
+package in.lakshayajain.moneymanager.service;
+
+import in.lakshayajain.moneymanager.util.UnsubscribeTokens;
+import in.lakshayajain.moneymanager.entity.CategoryEntity;
+import in.lakshayajain.moneymanager.entity.CategoryType;
+import in.lakshayajain.moneymanager.repository.CategoryRepository;
+import org.springframework.transaction.annotation.Transactional;
+import java.util.stream.Stream;
+import in.lakshayajain.moneymanager.dto.AuthDTO;
+import in.lakshayajain.moneymanager.dto.ProfileDTO;
+import in.lakshayajain.moneymanager.entity.ProfileEntity;
+import in.lakshayajain.moneymanager.exception.DuplicateResourceException;
+import in.lakshayajain.moneymanager.exception.ResourceNotFoundException;
+import in.lakshayajain.moneymanager.exception.UnauthorizedException;
+import in.lakshayajain.moneymanager.exception.ValidationException;
+import in.lakshayajain.moneymanager.repository.ProfileRepository;
+import in.lakshayajain.moneymanager.util.JwtUtil;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import in.lakshayajain.moneymanager.dto.RegisterRequest;
+import in.lakshayajain.moneymanager.exception.AuthenticationException;
+import in.lakshayajain.moneymanager.exception.BaseException;
+import in.lakshayajain.moneymanager.security.AppUser;
+import in.lakshayajain.moneymanager.security.RateLimiter;
+import org.springframework.http.HttpStatus;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class ProfileService {
+
+    private final ProfileRepository profileRepository;
+    private final EmailService emailService;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtUtil jwtUtil;
+    private final RateLimiter rateLimiter;
+    private final CategoryRepository categoryRepository;
+    private final UnsubscribeTokens unsubscribeTokens;
+
+    private static final String DUMMY_HASH = "$2a$10$7EqJtq98hPqEX7fNZaFWoOa5gdJ9C9wYxhT6dmLY3o2dQv3qPbG6e";
+
+    @Value("${app.activation.url}")
+    private String activationURL;
+
+    public ProfileDTO registerProfile(RegisterRequest request) {
+        String email = request.email().toLowerCase().trim();
+        if (profileRepository.findByEmail(email).isPresent()) {
+            throw new DuplicateResourceException("An account with email '" + email + "' already exists. Please login instead or use a different email.");
+        }
+        ProfileEntity newProfile = ProfileEntity.builder()
+                .fullName(request.fullName().trim())
+                .email(email)
+                .password(passwordEncoder.encode(request.password()))
+                .profileImageUrl(request.profileImageUrl())
+                .build();
+        sendActivationLink(newProfile);
+        return toDTO(newProfile);
+    }
+
+    /** Always succeeds from the caller's point of view, so it does not reveal who has an account. */
+    public void resendActivation(String email, String ip) {
+        String normalizedEmail = requireEmail(email);
+        if (!rateLimiter.tryAcquire("mail-ip:" + ip, 20)) {
+            throw tooManyRequests();
+        }
+        if (!rateLimiter.tryAcquire("activation:" + normalizedEmail, 3)) {
+            return;
+        }
+        profileRepository.findByEmail(normalizedEmail)
+                .filter(profile -> !Boolean.TRUE.equals(profile.getIsActive()))
+                .ifPresent(this::sendActivationLink);
+    }
+
+    private void sendActivationLink(ProfileEntity profile) {
+        profile.setActivationToken(UUID.randomUUID().toString());
+        profile.setActivationTokenExpiry(LocalDateTime.now().plusHours(24));
+        profileRepository.save(profile);
+        String link = activationURL + "/activate?token=" + profile.getActivationToken();
+        try {
+            emailService.sendEmail(profile.getEmail(), "Activate your Money Manager account",
+                    "<p>Activate your account within 24 hours:</p><p><a href=\"" + link + "\">Activate my account</a></p>");
+        } catch (Exception emailEx) {
+            log.warn("Failed to send activation email to profile {}: {}", profile.getId(), emailEx.getMessage());
+        }
+    }
+
+    public void forgotPassword(String email, String ip) {
+        String normalizedEmail = requireEmail(email);
+        if (!rateLimiter.tryAcquire("mail-ip:" + ip, 20)) {
+            throw tooManyRequests();
+        }
+        if (!rateLimiter.tryAcquire("reset:" + normalizedEmail, 3)) {
+            return;
+        }
+        profileRepository.findByEmail(normalizedEmail).ifPresent(profile -> {
+            String token = UUID.randomUUID().toString();
+            profile.setResetPasswordToken(sha256(token));
+            profile.setResetPasswordTokenExpiry(LocalDateTime.now().plusHours(1));
+            profileRepository.save(profile);
+            String link = activationURL + "/reset-password?token=" + token;
+            try {
+                emailService.sendEmail(normalizedEmail, "Reset your Money Manager password",
+                        "<p>This link works for 1 hour:</p><p><a href=\"" + link + "\">Reset my password</a></p>"
+                                + "<p>If you did not ask for this, ignore this email.</p>");
+            } catch (Exception e) {
+                log.warn("Failed to send reset email to profile {}: {}", profile.getId(), e.getMessage());
+            }
+        });
+    }
+
+    public void resetPassword(String token, String newPassword) {
+        if (token == null || token.trim().isEmpty()) {
+            throw new ValidationException("token", "Reset token is required");
+        }
+        requireNewPassword(newPassword);
+        ProfileEntity profile = profileRepository.findByResetPasswordToken(sha256(token))
+                .orElseThrow(() -> new ValidationException("token", "Invalid or expired reset link. Please request a new one."));
+        if (profile.getResetPasswordTokenExpiry() == null ||
+                LocalDateTime.now().isAfter(profile.getResetPasswordTokenExpiry())) {
+            throw new ValidationException("token", "This reset link has expired. Please request a new one.");
+        }
+        profile.setPassword(passwordEncoder.encode(newPassword));
+        profile.setTokenVersion(profile.getTokenVersion() + 1);
+        profile.setResetPasswordToken(null);
+        profile.setResetPasswordTokenExpiry(null);
+        profileRepository.save(profile);
+    }
+
+    public ProfileDTO updateName(String fullName) {
+        if (fullName == null || fullName.trim().isEmpty()) {
+            throw new ValidationException("fullName", "Full name cannot be empty");
+        }
+        ProfileEntity currentProfile = getCurrentProfile();
+        currentProfile.setFullName(fullName.trim());
+        currentProfile = profileRepository.save(currentProfile);
+        return toDTO(currentProfile);
+    }
+
+    /** Signs out every other session and returns a new token for this one. */
+    public String changePassword(String oldPassword, String newPassword) {
+        if (oldPassword == null || oldPassword.trim().isEmpty()) {
+            throw new ValidationException("oldPassword", "Current password is required");
+        }
+        requireNewPassword(newPassword);
+        ProfileEntity profile = getCurrentProfile();
+        if (!passwordEncoder.matches(oldPassword, profile.getPassword())) {
+            throw new ValidationException("oldPassword", "Current password is incorrect");
+        }
+        profile.setPassword(passwordEncoder.encode(newPassword));
+        profile.setTokenVersion(profile.getTokenVersion() + 1);
+        profileRepository.save(profile);
+        return jwtUtil.generateToken(profile.getEmail(), profile.getTokenVersion());
+    }
+
+    @Transactional
+    public boolean activateProfile(String activationToken) {
+        return profileRepository.findByActivationToken(activationToken)
+                .filter(profile -> profile.getActivationTokenExpiry() == null
+                        || LocalDateTime.now().isBefore(profile.getActivationTokenExpiry()))
+                .map(profile -> {
+                    profile.setIsActive(true);
+                    profile.setActivationToken(null);
+                    profile.setActivationTokenExpiry(null);
+                    profileRepository.save(profile);
+                    createDefaultCategories(profile);
+                    return true;
+                })
+                .orElse(false);
+    }
+
+    public ProfileEntity getCurrentProfile() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication.getPrincipal() instanceof AppUser user) {
+            return user.getProfile();
+        }
+        return profileRepository.findByEmail(authentication.getName())
+                .orElseThrow(() -> new UsernameNotFoundException("Profile not found with email: " + authentication.getName()));
+    }
+
+    public ProfileDTO getPublicProfile(String email) {
+        ProfileEntity currentUser;
+        if (email == null) {
+            currentUser = getCurrentProfile();
+        } else {
+            currentUser = profileRepository.findByEmail(email)
+                    .orElseThrow(() -> new UsernameNotFoundException("Profile not found with email: " + email));
+        }
+        return toDTO(currentUser);
+    }
+
+    public ProfileDTO updateProfile(ProfileDTO profileDTO) {
+        ProfileEntity currentProfile = getCurrentProfile();
+        if (profileDTO.getFullName() != null && !profileDTO.getFullName().trim().isEmpty()) {
+            currentProfile.setFullName(profileDTO.getFullName().trim());
+        }
+        if (profileDTO.getProfileImageUrl() != null) {
+            currentProfile.setProfileImageUrl(profileDTO.getProfileImageUrl());
+        }
+        if (profileDTO.getEmailsEnabled() != null) {
+            currentProfile.setEmailsEnabled(profileDTO.getEmailsEnabled());
+        }
+        currentProfile = profileRepository.save(currentProfile);
+        return toDTO(currentProfile);
+    }
+
+    public void unsubscribe(String token) {
+        ProfileEntity profile = unsubscribeTokens.verify(token)
+                .flatMap(profileRepository::findById)
+                .orElseThrow(() -> new ValidationException("token", "This unsubscribe link is not valid."));
+        profile.setEmailsEnabled(false);
+        profileRepository.save(profile);
+    }
+
+    public Map<String, Object> authenticateAndGenerateToken(AuthDTO authDTO, String ip) {
+        String email = requireEmail(authDTO.getEmail());
+        if (authDTO.getPassword() == null || authDTO.getPassword().trim().isEmpty()) {
+            throw new ValidationException("password", "Password is required");
+        }
+        String attemptKey = "login:" + email + "|" + ip;
+        // Order matters: attempts already blocked for this address must not count against the account.
+        if (!rateLimiter.tryAcquire("login-ip:" + ip, 50) || !rateLimiter.tryAcquire(attemptKey, 5)
+                || !rateLimiter.tryAcquire("login-email:" + email, 20)) {
+            throw tooManyRequests();
+        }
+        ProfileEntity profile = profileRepository.findByEmail(email).orElse(null);
+        // An unknown email still costs one password check, so timing does not give it away.
+        boolean matches = passwordEncoder.matches(authDTO.getPassword(),
+                profile != null ? profile.getPassword() : DUMMY_HASH);
+        if (profile == null || !matches) {
+            throw new AuthenticationException("Email or password is incorrect");
+        }
+        if (!Boolean.TRUE.equals(profile.getIsActive())) {
+            throw new BaseException("Account is not activated. Please use the link in your email, or ask for a new one.",
+                    HttpStatus.FORBIDDEN, "ACCOUNT_NOT_ACTIVATED");
+        }
+        rateLimiter.reset(attemptKey);
+        rateLimiter.reset("login-email:" + email);
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("token", jwtUtil.generateToken(email, profile.getTokenVersion()));
+        response.put("id", profile.getId());
+        response.put("fullName", profile.getFullName());
+        response.put("email", profile.getEmail());
+        response.put("profileImageUrl", profile.getProfileImageUrl());
+        response.put("createdAt", profile.getCreatedAt());
+        response.put("updatedAt", profile.getUpdatedAt());
+        return response;
+    }
+
+    private void createDefaultCategories(ProfileEntity profile) {
+        if (!categoryRepository.findByProfileId(profile.getId()).isEmpty()) {
+            return;
+        }
+        record Default(CategoryType type, String name, String icon) {
+        }
+        categoryRepository.saveAll(Stream.of(
+                        new Default(CategoryType.INCOME, "Salary", "💼"),
+                        new Default(CategoryType.INCOME, "Other", "💰"),
+                        new Default(CategoryType.EXPENSE, "Food", "🍔"),
+                        new Default(CategoryType.EXPENSE, "Transport", "🚌"),
+                        new Default(CategoryType.EXPENSE, "Bills", "🧾"),
+                        new Default(CategoryType.EXPENSE, "Shopping", "🛒"),
+                        new Default(CategoryType.EXPENSE, "Other", "📦"))
+                .map(d -> CategoryEntity.builder().profile(profile).type(d.type()).name(d.name())
+                        .icon(d.icon()).build())
+                .toList());
+    }
+
+    private static String requireEmail(String email) {
+        if (email == null || email.trim().isEmpty()) {
+            throw new ValidationException("email", "Email is required");
+        }
+        return email.toLowerCase().trim();
+    }
+
+    private static void requireNewPassword(String password) {
+        if (password == null || password.length() < 6 || password.length() > 72) {
+            throw new ValidationException("newPassword", "Password must be 6 to 72 characters");
+        }
+    }
+
+    private static BaseException tooManyRequests() {
+        return new BaseException("Too many attempts. Please wait 15 minutes and try again.",
+                HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_ATTEMPTS");
+    }
+
+    private static String sha256(String value) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public ProfileDTO toDTO(ProfileEntity profileEntity) {
+        return ProfileDTO.builder()
+                .id(profileEntity.getId())
+                .fullName(profileEntity.getFullName())
+                .email(profileEntity.getEmail())
+                .profileImageUrl(profileEntity.getProfileImageUrl())
+                .emailsEnabled(profileEntity.isEmailsEnabled())
+                .createdAt(profileEntity.getCreatedAt())
+                .updatedAt(profileEntity.getUpdatedAt())
+                .build();
+    }
+}

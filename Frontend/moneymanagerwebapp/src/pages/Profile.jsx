@@ -1,34 +1,36 @@
-import { useContext, useState } from "react";
+import Modal from "../components/Modal.jsx";
+import { useContext, useEffect, useState } from "react";
 import Dashboard from "../components/Dashboard.jsx";
 import { useUser } from "../hooks/useUser.jsx";
 import { AppContext } from "../context/AppContext.jsx";
 import axiosConfig from "../util/axiosConfig.jsx";
 import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
-import { LoaderCircle, Mail, Calendar, User, Lock, Pencil, X } from "lucide-react";
+import { LoaderCircle, Mail, Calendar, User, Lock, Pencil } from "lucide-react";
 import ProfilePhotoSelector from "../components/ProfilePhotoSelector.jsx";
 import uploadProfileImage from "../util/uploadProfileImage.js";
 import { formatDateFull } from "../util/util.js";
 
-// Local modal — simpler than the shared Modal component, used only on this page
-const Modal = ({ title, onClose, children }) => (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-        <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-        <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6">
-            <div className="flex items-center justify-between mb-5">
-                <h3 className="text-lg font-semibold text-gray-800">{title}</h3>
-                <button onClick={onClose} className="text-gray-400 hover:text-gray-600 cursor-pointer">
-                    <X size={20} />
-                </button>
-            </div>
-            {children}
-        </div>
-    </div>
-);
-
 const Profile = () => {
     useUser();
-    const { user, updateUser } = useContext(AppContext);
+    const { user, updateUser, login } = useContext(AppContext);
+
+    const handleToggleEmails = async (e) => {
+        const emailsEnabled = e.target.checked;
+        try {
+            const response = await axiosConfig.put(API_ENDPOINTS.UPDATE_PROFILE, {emailsEnabled});
+            updateUser({ ...user, ...response.data });
+            toast.success(emailsEnabled ? "Emails turned on" : "Emails turned off");
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Failed to save");
+        }
+    };
+
+    useEffect(() => {
+        axiosConfig.get(API_ENDPOINTS.GET_USER_INFO)
+            .then((response) => updateUser(response.data))
+            .catch(() => {});
+    }, [updateUser]);
 
     const [modal, setModal] = useState(null); // null | "photo" | "name" | "password"
     const closeModal = () => setModal(null);
@@ -56,7 +58,7 @@ const Profile = () => {
                 closeModal();
             }
         } catch (error) {
-            toast.error(error.response?.data?.message || "Failed to update photo");
+            toast.error(error.response?.data?.message || error.message || "Failed to update photo");
         } finally {
             setPhotoLoading(false);
         }
@@ -114,6 +116,8 @@ const Profile = () => {
         try {
             const response = await axiosConfig.put(API_ENDPOINTS.CHANGE_PASSWORD, { oldPassword, newPassword });
             if (response.status === 200) {
+                // Other devices are signed out; this one continues with the new token.
+                login(user, response.data.token);
                 toast.success("Password changed successfully!");
                 closeModal();
             }
@@ -170,6 +174,10 @@ const Profile = () => {
                         </div>
                     </div>
 
+                    <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                        <input type="checkbox" checked={user?.emailsEnabled !== false} onChange={handleToggleEmails} />
+                        Daily reminder and report emails
+                    </label>
                     <button
                         onClick={openPasswordModal}
                         className="flex items-center gap-2 text-sm text-purple-700 bg-purple-50 border border-purple-100 px-4 py-2 rounded-lg hover:bg-purple-100 transition-colors cursor-pointer mt-1"
@@ -181,7 +189,7 @@ const Profile = () => {
 
             {/* Modal: Change Photo */}
             {modal === "photo" && (
-                <Modal title="Update Profile Photo" onClose={closeModal}>
+                <Modal isOpen title="Update Profile Photo" onClose={closeModal}>
                     <form onSubmit={handleSavePhoto} className="space-y-5">
                         <div className="flex justify-center">
                             <ProfilePhotoSelector image={profilePhoto} setImage={setProfilePhoto} currentImageUrl={user?.profileImageUrl} />
@@ -198,7 +206,7 @@ const Profile = () => {
 
             {/* Modal: Update Name — single fullName field */}
             {modal === "name" && (
-                <Modal title="Update Name" onClose={closeModal}>
+                <Modal isOpen title="Update Name" onClose={closeModal}>
                     <form onSubmit={handleSaveName} className="space-y-4">
                         <div>
                             <label className="block text-sm font-medium text-gray-700 mb-1.5">Full Name</label>
@@ -220,7 +228,7 @@ const Profile = () => {
 
             {/* Modal: Change Password */}
             {modal === "password" && (
-                <Modal title="Change Password" onClose={closeModal}>
+                <Modal isOpen title="Change Password" onClose={closeModal}>
                     <form onSubmit={handleChangePassword} className="space-y-4">
                         {[
                             { label: "Current Password", value: oldPassword, setter: setOldPassword, placeholder: "Your current password" },

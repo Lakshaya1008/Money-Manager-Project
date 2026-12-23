@@ -1,18 +1,22 @@
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import {lazy, Suspense} from "react";
 import {BrowserRouter, Navigate, Route, Routes} from "react-router";
-import Login from "./pages/Login.jsx";
-import Signup from "./pages/Signup.jsx";
-import Home from "./pages/Home.jsx";
-import Income from "./pages/Income.jsx";
-import Expense from "./pages/Expense.jsx";
-import Profile from "./pages/Profile.jsx";
-import Activate from "./pages/Activate.jsx";
-import Category from "./pages/Category.jsx";
-import Filter from "./pages/Filter.jsx";
-import ForgotPassword from "./pages/ForgotPassword.jsx";
-import ResetPassword from "./pages/ResetPassword.jsx";
-import LandingPage from "./pages/LandingPage.jsx";
 import {useAppContext} from "./context/AppContext.jsx";
 import {Toaster} from "react-hot-toast";
+
+const Login = lazy(() => import("./pages/Login.jsx"));
+const Signup = lazy(() => import("./pages/Signup.jsx"));
+const Home = lazy(() => import("./pages/Home.jsx"));
+const Income = lazy(() => import("./pages/Income.jsx"));
+const Expense = lazy(() => import("./pages/Expense.jsx"));
+const Profile = lazy(() => import("./pages/Profile.jsx"));
+const Activate = lazy(() => import("./pages/Activate.jsx"));
+const Category = lazy(() => import("./pages/Category.jsx"));
+const Filter = lazy(() => import("./pages/Filter.jsx"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword.jsx"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword.jsx"));
+const LandingPage = lazy(() => import("./pages/LandingPage.jsx"));
+const Unsubscribe = lazy(() => import("./pages/Unsubscribe.jsx"));
 
 // Root: if logged in → dashboard, else → landing page (matches original behaviour)
 const Root = () => {
@@ -42,6 +46,8 @@ const App = () => {
                     style: {fontSize: "14px"},
                 }}
             />
+            <ErrorBoundary>
+            <Suspense fallback={<div className="p-10 text-center text-gray-400">Loading…</div>}>
             <Routes>
                 {/* Root — smart redirect */}
                 <Route path="/" element={<Root />} />
@@ -71,6 +77,7 @@ const App = () => {
                 <Route path="/activate" element={<Activate />} />
                 <Route path="/forgot-password" element={<ForgotPassword />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
+                <Route path="/unsubscribe" element={<Unsubscribe />} />
 
                 {/* Protected routes */}
                 <Route
@@ -125,6 +132,8 @@ const App = () => {
                 {/* Catch-all */}
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
+            </Suspense>
+            </ErrorBoundary>
         </BrowserRouter>
     );
 };

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useState } from "react";
 import PropTypes from "prop-types";
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const AppContext = createContext(null);
 
 export const AppContextProvider = ({ children }) => {
@@ -49,4 +50,5 @@ AppContextProvider.propTypes = {
     children: PropTypes.node.isRequired,
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAppContext = () => useContext(AppContext);

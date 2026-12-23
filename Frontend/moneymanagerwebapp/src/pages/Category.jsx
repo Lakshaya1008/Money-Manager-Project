@@ -41,6 +41,7 @@ const Category = () => {
 
     useEffect(() => {
         fetchCategoryDetails();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once when the page opens
     }, []);
 
     const handleAddCategory = async (category) => {
@@ -52,7 +53,7 @@ const Category = () => {
         }
 
         const isDuplicate = categoryData.some((cat) => {
-            return cat.name.toLowerCase() === name.trim().toLowerCase();
+            return cat.type === type && cat.name.toLowerCase() === name.trim().toLowerCase();
         });
 
         if (isDuplicate) {

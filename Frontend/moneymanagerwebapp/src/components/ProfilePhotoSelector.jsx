@@ -1,3 +1,4 @@
+import toast from "react-hot-toast";
 import { useRef, useState } from "react";
 import { Trash, Upload, User, Smile, ChevronLeft, ChevronRight } from "lucide-react";
 import PropTypes from "prop-types";
@@ -20,7 +21,7 @@ const getDiceBearUrl = (style, seed) =>
     `https://api.dicebear.com/7.x/${style}/svg?seed=${seed}&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf`;
 
 // currentImageUrl = the already-saved URL (shown on profile edit page)
-const ProfilePhotoSelector = ({ image, setImage, currentImageUrl }) => {
+const ProfilePhotoSelector = ({ setImage, currentImageUrl }) => {
     const inputRef = useRef(null);
     const [previewUrl, setPreviewUrl] = useState(null);
     const [activeTab, setActiveTab] = useState("upload");
@@ -30,6 +31,10 @@ const ProfilePhotoSelector = ({ image, setImage, currentImageUrl }) => {
     const handleImageChange = (e) => {
         const file = e.target.files[0];
         if (file) {
+            if (file.size > 5 * 1024 * 1024) {
+                toast.error("That photo is over 5MB. Please choose a smaller one.");
+                return;
+            }
             setImage(file);
             setSelectedAvatar(null);
             setPreviewUrl(URL.createObjectURL(file));

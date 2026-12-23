@@ -13,7 +13,7 @@ const TransactionInfoCard = ({ icon, title, date, amount, type, hideDeleteBtn, o
             <div className="w-12 h-12 flex items-center justify-center text-xl text-gray-800 bg-gray-100 rounded-full">
                 {icon ? (
                     icon.startsWith("http") ? (
-                        <img src={icon} alt={title} className="w-6 h-6" />
+                        <img loading="lazy" src={icon} alt={title} className="w-6 h-6" />
                     ) : (
                         <span className="text-2xl">{icon}</span>
                     )

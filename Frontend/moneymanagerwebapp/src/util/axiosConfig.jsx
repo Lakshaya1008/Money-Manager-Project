@@ -1,10 +1,11 @@
 import axios from "axios";
+import toast from "react-hot-toast";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8081/api/v1.0";
 
 const axiosConfig = axios.create({
     baseURL: BASE_URL,
-    timeout: 30000,
+    timeout: 60000, // the free server can take up to a minute to wake
     headers: {
         "Content-Type": "application/json",
     },
@@ -20,6 +21,26 @@ axiosConfig.interceptors.request.use(
         return config;
     },
     (error) => Promise.reject(error)
+);
+
+// Tell the user why a request is slow while a sleeping server starts.
+let pending = 0;
+let slowTimer = null;
+const requestStarted = () => {
+    if (pending++ === 0) {
+        slowTimer = setTimeout(() => toast.loading("Waking the server, this can take a minute…", {id: "waking"}), 5000);
+    }
+};
+const requestEnded = () => {
+    if (pending > 0 && --pending === 0) {
+        clearTimeout(slowTimer);
+        toast.dismiss("waking");
+    }
+};
+axiosConfig.interceptors.request.use((config) => { requestStarted(); return config; });
+axiosConfig.interceptors.response.use(
+    (response) => { requestEnded(); return response; },
+    (error) => { requestEnded(); return Promise.reject(error); }
 );
 
 // ─── Response interceptor — handle auth errors ──────────────────────────────

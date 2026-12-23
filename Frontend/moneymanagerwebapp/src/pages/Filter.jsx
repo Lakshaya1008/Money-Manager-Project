@@ -11,7 +11,8 @@ import { formatDate } from "../util/util.js";
 const Filter = () => {
     useUser();
     const [type, setType] = useState("income");
-    const [appliedType, setAppliedType] = useState("income");
+    const [applied, setApplied] = useState({type: "income"});
+    const [hasMore, setHasMore] = useState(false);
     const [startDate, setStartDate] = useState("");
     const [endDate, setEndDate] = useState("");
     const [keyword, setKeyword] = useState("");
@@ -21,21 +22,29 @@ const Filter = () => {
     const [loading, setLoading] = useState(false);
     const [downloadLoading, setDownloadLoading] = useState(false);
 
-    const handleSearch = async (e) => {
-        e.preventDefault();
+    const PAGE_SIZE = 100;
+
+    // Page 0 starts a new search; later pages repeat the search that is on screen.
+    const loadPage = async (filters, page) => {
         setLoading(true);
         try {
-            const body = { type, keyword, sortField, sortOrder };
-            if (startDate) body.startDate = startDate;
-            if (endDate) body.endDate = endDate;
-            const response = await axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, body);
-            setTransactions(response.data);
-            setAppliedType(type);
+            const response = await axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, {...filters, page, size: PAGE_SIZE});
+            setTransactions((current) => page === 0 ? response.data : [...current, ...response.data]);
+            setHasMore(response.data.length === PAGE_SIZE);
+            setApplied(filters);
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to fetch transactions");
         } finally {
             setLoading(false);
         }
+    };
+
+    const handleSearch = (e) => {
+        e.preventDefault();
+        const filters = {type, keyword, sortField, sortOrder};
+        if (startDate) filters.startDate = startDate;
+        if (endDate) filters.endDate = endDate;
+        loadPage(filters, 0);
     };
 
     const parseBlobError = async (error) => {
@@ -50,16 +59,16 @@ const Filter = () => {
     const handleDownloadFiltered = async () => {
         setDownloadLoading(true);
         try {
-            const params = { type: appliedType, sortField, sortOrder };
-            if (startDate) params.startDate = `${startDate}T00:00:00`;
-            if (endDate) params.endDate = `${endDate}T23:59:59`;
-            if (keyword) params.keyword = keyword;
+            const params = {type: applied.type, sortField: applied.sortField, sortOrder: applied.sortOrder};
+            if (applied.startDate) params.startDate = `${applied.startDate}T00:00:00`;
+            if (applied.endDate) params.endDate = `${applied.endDate}T23:59:59`;
+            if (applied.keyword) params.keyword = applied.keyword;
 
             const response = await axiosConfig.get(API_ENDPOINTS.DOWNLOAD_FILTERED_REPORT, { params, responseType: "blob" });
             const url = window.URL.createObjectURL(new Blob([response.data]));
             const link = document.createElement("a");
             link.href = url;
-            link.setAttribute("download", `${appliedType}_filtered_${startDate || "all"}_to_${endDate || "today"}.xlsx`);
+            link.setAttribute("download", `${applied.type}_filtered_${applied.startDate || "all"}_to_${applied.endDate || "today"}.xlsx`);
             document.body.appendChild(link);
             link.click();
             link.remove();
@@ -150,7 +159,7 @@ const Filter = () => {
                                 <label htmlFor="keyword" className="block text-sm font-medium mb-1">Search</label>
                                 <input value={keyword} id="keyword" type="text" placeholder="Search..." className="w-full border rounded px-3 py-2" onChange={e => setKeyword(e.target.value)} />
                             </div>
-                            <button type="submit" className="ml-2 mb-1 p-2 bg-purple-800 hover:bg-purple-900 text-white rounded flex items-center justify-center cursor-pointer">
+                            <button disabled={loading} type="submit" className="ml-2 mb-1 p-2 bg-purple-800 hover:bg-purple-900 text-white rounded flex items-center justify-center cursor-pointer">
                                 <Search size={20} />
                             </button>
                         </div>
@@ -183,17 +192,22 @@ const Filter = () => {
                         <p className="text-gray-500">Select the filters and click apply to filter the transactions</p>
                     )}
                     {loading && <p className="text-gray-500">Loading Transactions...</p>}
-                    {!loading && transactions.map((transaction) => (
+                    {transactions.map((transaction) => (
                         <TransactionInfoCard
                             key={transaction.id}
                             title={transaction.name}
                             icon={transaction.icon}
                             date={formatDate(transaction.date)}
                             amount={transaction.amount}
-                            type={appliedType}
+                            type={applied.type}
                             hideDeleteBtn
                         />
                     ))}
+                    {hasMore && !loading && (
+                        <button type="button" className="card-btn mx-auto mt-4" onClick={() => loadPage(applied, Math.round(transactions.length / PAGE_SIZE))}>
+                            Load more
+                        </button>
+                    )}
                 </div>
             </div>
         </Dashboard>

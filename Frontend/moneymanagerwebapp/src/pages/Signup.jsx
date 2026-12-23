@@ -74,7 +74,7 @@ const Signup = () => {
                 navigate("/login");
             }
         } catch (err) {
-            setError(err.response?.data?.message || "Failed to create account. Please try again.");
+            setError(err.response?.data?.message || err.message || "Failed to create account. Please try again.");
         } finally {
             setIsLoading(false);
         }

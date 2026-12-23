@@ -7,6 +7,8 @@ export const API_ENDPOINTS = {
     ACTIVATE:           `${BASE_URL}/activate`,
     FORGOT_PASSWORD:    `${BASE_URL}/forgot-password`,
     RESET_PASSWORD:     `${BASE_URL}/reset-password`,
+    RESEND_ACTIVATION:  `${BASE_URL}/resend-activation`,
+    UNSUBSCRIBE:        `${BASE_URL}/unsubscribe`,
 
     // ─── Profile (protected) ────────────────────────────────────────
     GET_USER_INFO:      `${BASE_URL}/profile`,

@@ -6,6 +6,7 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
     const [name, setName] = useState("");
     const [type, setType] = useState("INCOME");
     const [icon, setIcon] = useState("");
+    const [saving, setSaving] = useState(false);
 
     useEffect(() => {
         if (initialCategoryData) {
@@ -15,13 +16,15 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
         }
     }, [initialCategoryData]);
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
         const categoryData = { name: name.trim(), type, icon };
         if (isEditing && initialCategoryData?.id) {
             categoryData.id = initialCategoryData.id;
         }
-        onAddCategory(categoryData);
+        setSaving(true);
+        await onAddCategory(categoryData);
+        setSaving(false);
     };
 
     return (
@@ -88,6 +91,7 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
             <div className="flex justify-end gap-3 mt-6">
                 <button
                     type="submit"
+                    disabled={saving}
                     className="px-6 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
                 >
                     {isEditing ? "Update Category" : "Add Category"}
