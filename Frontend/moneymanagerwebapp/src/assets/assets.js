@@ -1,5 +1,5 @@
 import logo from "./logo.png";
-import login_bg from "./login-bg.png";
+import login_bg from "./login-bg.webp";
 import landing from "./landing.png";
 import {Coins, FunnelPlus, LayoutDashboard, List, User, Wallet} from "lucide-react";
 

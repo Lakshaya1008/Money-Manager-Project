@@ -7,9 +7,7 @@ const Header = () => {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
 
     const navLinks = [
-        { name: 'Home', to: '/home' },
-        { name: 'About us', to: '/about' },
-        { name: 'Contact us', to: '/contact' }
+        { name: 'Home', to: '/home' }
     ];
 
     const closeMenu = () => setIsMenuOpen(false);

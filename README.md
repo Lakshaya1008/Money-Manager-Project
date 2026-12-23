@@ -61,15 +61,15 @@ Money Manager is a comprehensive personal finance management system. Users can r
 
 ### 🔐 Authentication
 - Register with email — account must be activated via email link before login
-- JWT-based login with automatic token refresh handling on the frontend
+- JWT-based login, with other devices signed out when the password changes
 - Forgot password → receive reset link by email (token expires in 1 hour)
 - Reset password securely via one-time token
 
 ### 📊 Dashboard
 - Net balance, total income, and total expense summary cards
 - Recent transactions list
-- Interactive income vs expense line chart
-- Category-based finance breakdown pie chart
+- Income and expense trend charts
+- Spending by category chart
 
 ### 💵 Income & Expense Management
 - Add transactions with amount, category, date, and notes
@@ -278,7 +278,7 @@ Frontend starts at `http://localhost:5173`
 | `EMAIL_USE_API` | ❌ | Set `true` on Render (SMTP is blocked on free tier) |
 | `CORS_ALLOWED_ORIGINS` | ✅ | Comma-separated frontend origins |
 | `FRONTEND_URL` | ✅ | Frontend URL for email links |
-| `ACTIVATION_BASE_URL` | ✅ | Backend base URL for activation and reset links |
+| `ACTIVATION_BASE_URL` | ✅ | Frontend address, used in activation and reset links |
 | `JPA_DDL_AUTO` | ❌ | Hibernate DDL mode — use `update` locally, `validate` in prod |
 
 ### Frontend
@@ -321,8 +321,8 @@ Frontend starts at `http://localhost:5173`
 | `POST` | `/filter` | Filter transactions |
 | `GET` | `/excel/download/income` | Download income as `.xlsx` |
 | `GET` | `/excel/download/expense` | Download expenses as `.xlsx` |
-| `GET` | `/email/income-excel` | Email income report |
-| `GET` | `/email/expense-excel` | Email expense report |
+| `POST` | `/email/income-excel` | Email income report |
+| `POST` | `/email/expense-excel` | Email expense report |
 
 ### Error Response Format
 

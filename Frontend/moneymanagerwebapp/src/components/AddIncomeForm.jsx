@@ -1,9 +1,11 @@
+import {todayInputValue} from "../util/util.js";
 import {useState} from "react";
 import PropTypes from "prop-types";
 import EmojiPickerPopup from "./EmojiPickerPopup.jsx";
 import {Link} from "react-router";
 
-const AddIncomeForm = ({onAddIncome, categories = []}) => {
+const AddIncomeForm = ({onAddIncome, categories = [], categoriesFailed = false}) => {
+    const [saving, setSaving] = useState(false);
     const [name, setName] = useState("");
     const [amount, setAmount] = useState("");
     const [categoryId, setCategoryId] = useState("");
@@ -24,7 +26,9 @@ const AddIncomeForm = ({onAddIncome, categories = []}) => {
             icon: icon || undefined
         };
 
+        setSaving(true);
         const success = await onAddIncome(incomeData);
+        setSaving(false);
 
         if (success) {
             setName("");
@@ -64,7 +68,11 @@ const AddIncomeForm = ({onAddIncome, categories = []}) => {
                 <label htmlFor="category" className="block text-sm font-medium text-gray-700 mb-2">
                     Category *
                 </label>
-                {categories.length === 0 ? (
+                {categoriesFailed ? (
+                    <p className="text-sm text-red-700 bg-red-50 p-3 rounded-lg">
+                        Could not load your categories. Close this window and reload the page.
+                    </p>
+                ) : categories.length === 0 ? (
                     <div className="w-full px-4 py-3 border border-amber-200 bg-amber-50 rounded-lg text-sm text-amber-800">
                         No income categories yet.{" "}
                         <Link to="/category" className="font-medium underline hover:text-amber-900">
@@ -118,7 +126,7 @@ const AddIncomeForm = ({onAddIncome, categories = []}) => {
                     id="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    max={new Date().toISOString().split('T')[0]}
+                    max={todayInputValue()}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                 />
                 <p className="text-xs text-gray-500 mt-1">
@@ -130,7 +138,7 @@ const AddIncomeForm = ({onAddIncome, categories = []}) => {
             <div className="flex justify-end gap-3 mt-6">
                 <button
                     type="submit"
-                    disabled={categories.length === 0}
+                    disabled={saving || categories.length === 0}
                     className="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     Add Income

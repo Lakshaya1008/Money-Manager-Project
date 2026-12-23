@@ -62,6 +62,9 @@ export const formatDateShort = (date) => {
 };
 
 // "March 2025" — replaces moment().format("MMMM YYYY")
+// Today's date as yyyy-mm-dd in the user's own time zone.
+export const todayInputValue = () => new Date().toLocaleDateString("en-CA");
+
 export const currentMonthLabel = () =>
     new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" }).format(new Date());
 

@@ -265,19 +265,18 @@ public class ProfileService {
         if (!categoryRepository.findByProfileId(profile.getId()).isEmpty()) {
             return;
         }
-        String icons = "https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/";
         record Default(CategoryType type, String name, String icon) {
         }
         categoryRepository.saveAll(Stream.of(
-                        new Default(CategoryType.INCOME, "Salary", "1f4bc"),
-                        new Default(CategoryType.INCOME, "Other", "1f4b0"),
-                        new Default(CategoryType.EXPENSE, "Food", "1f354"),
-                        new Default(CategoryType.EXPENSE, "Transport", "1f68c"),
-                        new Default(CategoryType.EXPENSE, "Bills", "1f9fe"),
-                        new Default(CategoryType.EXPENSE, "Shopping", "1f6d2"),
-                        new Default(CategoryType.EXPENSE, "Other", "1f4e6"))
+                        new Default(CategoryType.INCOME, "Salary", "💼"),
+                        new Default(CategoryType.INCOME, "Other", "💰"),
+                        new Default(CategoryType.EXPENSE, "Food", "🍔"),
+                        new Default(CategoryType.EXPENSE, "Transport", "🚌"),
+                        new Default(CategoryType.EXPENSE, "Bills", "🧾"),
+                        new Default(CategoryType.EXPENSE, "Shopping", "🛒"),
+                        new Default(CategoryType.EXPENSE, "Other", "📦"))
                 .map(d -> CategoryEntity.builder().profile(profile).type(d.type()).name(d.name())
-                        .icon(icons + d.icon() + ".png").build())
+                        .icon(d.icon()).build())
                 .toList());
     }
 

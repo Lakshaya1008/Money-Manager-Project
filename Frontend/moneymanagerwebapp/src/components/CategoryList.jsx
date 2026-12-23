@@ -11,7 +11,7 @@ const CategoryList = ({ categories = [], onEditCategory, onDeleteCategory }) => 
                 <div className="w-12 h-12 flex items-center justify-center text-2xl bg-white rounded-full overflow-hidden">
                     {category.icon ? (
                         category.icon.startsWith("http") ? (
-                            <img src={category.icon} alt="category icon" className="w-7 h-7 object-contain" />
+                            <img loading="lazy" src={category.icon} alt="category icon" className="w-7 h-7 object-contain" />
                         ) : (
                             <span>{category.icon}</span>
                         )

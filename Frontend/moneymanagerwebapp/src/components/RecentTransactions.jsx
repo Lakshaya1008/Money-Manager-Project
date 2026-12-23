@@ -24,7 +24,7 @@ const RecentTransactions = ({transactions, onMore}) => {
                 ) : (
                     transactions.slice(0, 5).map(item => (
                         <TransactionInfoCard
-                            key={item.id}
+                            key={`${item.type}-${item.id}`}
                             title={item.name}
                             icon={item.icon}
                             date={formatDate(item.date)}

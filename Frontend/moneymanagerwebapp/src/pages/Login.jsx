@@ -1,3 +1,4 @@
+import toast from "react-hot-toast";
 import {useContext, useState} from "react";
 import {Link, useNavigate} from "react-router";
 import {assets} from "../assets/assets.js";
@@ -14,6 +15,7 @@ const Login = () => {
     const [password, setPassword] = useState("");
     const [error, setError] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
+    const [needsActivation, setNeedsActivation] = useState(false);
     const {login} = useContext(AppContext);
     const navigate = useNavigate();
 
@@ -51,9 +53,20 @@ const Login = () => {
                 navigate("/dashboard");
             }
         } catch (error) {
+            setNeedsActivation(error.response?.data?.errorCode === "ACCOUNT_NOT_ACTIVATED");
             setError(error.response?.data?.message || "Something went wrong. Please try again.");
         } finally {
             setIsLoading(false);
+        }
+    };
+
+    const resendActivation = async () => {
+        try {
+            const response = await axiosConfig.post(API_ENDPOINTS.RESEND_ACTIVATION, {email: email.toLowerCase().trim()});
+            toast.success(response.data.message);
+            setNeedsActivation(false);
+        } catch (err) {
+            toast.error(err.response?.data?.message || "Could not send the link");
         }
     };
 
@@ -109,6 +122,11 @@ const Login = () => {
                                 </p>
                             )}
 
+                            {needsActivation && (
+                                <button type="button" onClick={resendActivation} className="w-full text-sm text-purple-700 underline cursor-pointer">
+                                    Send a new activation link
+                                </button>
+                            )}
                             <button
                                 disabled={isLoading}
                                 className={`btn-primary w-full py-3 text-lg font-medium flex items-center justify-center gap-2 ${isLoading ? "opacity-60 cursor-not-allowed" : ""}`}

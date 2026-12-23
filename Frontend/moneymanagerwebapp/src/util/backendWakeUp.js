@@ -10,7 +10,7 @@ export const wakeUpBackend = async () => {
     try {
         await fetch(`${BASE_URL}/health`, {
             method: "GET",
-            signal: AbortSignal.timeout(30000),
+            signal: AbortSignal.timeout(60000),
         });
     } catch {
         // Silently ignore — app will retry on actual API calls

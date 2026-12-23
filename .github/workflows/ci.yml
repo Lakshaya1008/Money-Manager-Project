@@ -53,11 +53,8 @@ jobs:
       - name: Build
         run: npm run build
 
-      # Lint does not block yet: the current code still has lint errors.
-      # Remove continue-on-error once it lints clean.
       - name: Lint
         run: npm run lint
-        continue-on-error: true
 
   docker:
     name: Backend Docker image
