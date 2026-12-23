@@ -2,6 +2,7 @@ package in.bushansirgur.moneymanager.service;
 
 import in.bushansirgur.moneymanager.dto.ExpenseDTO;
 import in.bushansirgur.moneymanager.dto.IncomeDTO;
+import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,7 @@ class ExcelServiceTest {
     private final ExcelService excelService = new ExcelService();
 
     @Test
-    void writeFullReportToExcel_createsTwoSheetsWithIncomeAndExpenseRows() throws Exception {
+    void writeFullReportToExcel_listsIncomeAndExpensesOnOneSheetNewestFirst() throws Exception {
         List<IncomeDTO> incomes = List.of(
                 IncomeDTO.builder()
                         .name("Salary")
@@ -43,26 +44,25 @@ class ExcelServiceTest {
         excelService.writeFullReportToExcel(output, incomes, expenses);
 
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
-            assertEquals(2, workbook.getNumberOfSheets());
-            assertEquals("Incomes", workbook.getSheetAt(0).getSheetName());
-            assertEquals("Expenses", workbook.getSheetAt(1).getSheetName());
-            assertEquals("Salary", workbook.getSheet("Incomes").getRow(1).getCell(1).getStringCellValue());
-            assertEquals("Rent", workbook.getSheet("Expenses").getRow(1).getCell(1).getStringCellValue());
+            assertEquals(1, workbook.getNumberOfSheets());
+            Sheet sheet = workbook.getSheet("All Transactions");
+            assertEquals(3, sheet.getPhysicalNumberOfRows());
+            // newest first
+            assertEquals("Expense", sheet.getRow(1).getCell(1).getStringCellValue());
+            assertEquals("Rent", sheet.getRow(1).getCell(2).getStringCellValue());
+            assertEquals("Income", sheet.getRow(2).getCell(1).getStringCellValue());
+            assertEquals("Salary", sheet.getRow(2).getCell(2).getStringCellValue());
         }
     }
 
     @Test
-    void writeFullReportToExcel_keepsBothSheetsEvenWhenListsAreEmpty() throws Exception {
+    void writeFullReportToExcel_writesOnlyTheHeaderWhenListsAreEmpty() throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         excelService.writeFullReportToExcel(output, List.of(), List.of());
 
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
-            assertEquals(2, workbook.getNumberOfSheets());
-            assertEquals("Incomes", workbook.getSheetAt(0).getSheetName());
-            assertEquals("Expenses", workbook.getSheetAt(1).getSheetName());
-            assertEquals(1, workbook.getSheet("Incomes").getPhysicalNumberOfRows());
-            assertEquals(1, workbook.getSheet("Expenses").getPhysicalNumberOfRows());
+            assertEquals(1, workbook.getNumberOfSheets());
+            assertEquals(1, workbook.getSheet("All Transactions").getPhysicalNumberOfRows());
         }
     }
 }
-
