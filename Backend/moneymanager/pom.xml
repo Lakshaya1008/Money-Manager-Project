@@ -100,6 +100,13 @@
             <version>7.13.0</version>
         </dependency>
 
+        <!-- API documentation generated from the controllers (off in production) -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>3.3.1</version>
+        </dependency>
+
         <!-- Test -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

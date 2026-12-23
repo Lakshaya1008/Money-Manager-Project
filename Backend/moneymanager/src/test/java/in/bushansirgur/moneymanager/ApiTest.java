@@ -282,6 +282,11 @@ class ApiTest {
     }
 
     @Test
+    void apiDocsAreGenerated() throws Exception {
+        assertTrue(call("GET", "/v3/api-docs", null, null).body().get("paths").has("/expenses"));
+    }
+
+    @Test
     void unreadableRequestsAreTheCallersFault() throws Exception {
         assertEquals(400, call("POST", "/register", null, "{not json").status());
         assertEquals(400, call("POST", "/register", null, "{}").status());

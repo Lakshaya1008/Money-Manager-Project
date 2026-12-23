@@ -52,6 +52,9 @@ public class SecurityConfig {
                                 "/forgot-password",
                                 "/resend-activation",
                                 "/unsubscribe",
+                                "/v3/api-docs/**",
+                                "/swagger-ui/**",
+                                "/swagger-ui.html",
                                 "/reset-password"
                         ).permitAll()
                         .anyRequest().authenticated())
