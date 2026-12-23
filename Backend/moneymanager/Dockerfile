@@ -3,7 +3,7 @@
 # ============================================
 
 # ---------- Build Stage ----------
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM eclipse-temurin:25-jdk-alpine AS builder
 
 WORKDIR /app
 
@@ -22,7 +22,7 @@ RUN ./mvnw clean package -DskipTests -B
 RUN mv target/moneymanager-*.jar target/app.jar
 
 # ---------- Runtime Stage ----------
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 
 LABEL maintainer="Money Manager Team"
 LABEL version="1.0"
