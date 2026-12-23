@@ -1,6 +1,6 @@
 package in.bushansirgur.moneymanager.dto;
 
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import tools.jackson.databind.annotation.JsonDeserialize;
 import in.bushansirgur.moneymanager.config.FlexibleLocalDateTimeDeserializer;
 import lombok.AllArgsConstructor;
 import lombok.Builder;

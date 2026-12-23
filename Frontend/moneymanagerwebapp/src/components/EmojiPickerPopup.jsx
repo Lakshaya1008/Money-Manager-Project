@@ -36,6 +36,7 @@ const EmojiPickerPopup = ({icon, onSelect}) => {
                     <EmojiPicker
                         open={isOpen}
                         onEmojiClick={handleEmojiClick}
+                        emojiStyle="apple"
                     />
                 </div>
             )}
