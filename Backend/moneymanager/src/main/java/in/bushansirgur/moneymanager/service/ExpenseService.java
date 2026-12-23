@@ -1,5 +1,7 @@
 package in.bushansirgur.moneymanager.service;
 
+import java.util.Map;
+import java.util.stream.Collectors;
 import in.bushansirgur.moneymanager.util.DateRange;
 import java.time.Clock;
 import org.springframework.data.domain.Pageable;
@@ -138,10 +140,12 @@ public class ExpenseService {
         return expenseRepository.totalsByCategory(profileService.getCurrentProfile().getId());
     }
 
+    /** Entries of several users in one query, for the daily report. */
     @Transactional(readOnly = true)
-    public List<ExpenseDTO> getExpensesForUserOnDateRange(Long profileId, LocalDateTime start, LocalDateTime end) {
-        return expenseRepository.findByProfileIdAndDateBetween(profileId, start, end)
-                .stream().map(this::toDTO).toList();
+    public Map<Long, List<ExpenseDTO>> getExpensesByProfile(List<Long> profileIds, DateRange range) {
+        return expenseRepository.findForProfiles(profileIds, range.start(), range.end()).stream()
+                .collect(Collectors.groupingBy(entry -> entry.getProfile().getId(),
+                        Collectors.mapping(this::toDTO, Collectors.toList())));
     }
 
     private ExpenseEntity toEntity(ExpenseDTO dto, ProfileEntity profile, CategoryEntity category) {

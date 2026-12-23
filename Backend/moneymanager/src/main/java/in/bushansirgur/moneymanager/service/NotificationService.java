@@ -1,1 +1,219 @@
-package in.bushansirgur.moneymanager.service;import in.bushansirgur.moneymanager.dto.ExpenseDTO;import in.bushansirgur.moneymanager.dto.IncomeDTO;import in.bushansirgur.moneymanager.entity.ProfileEntity;import in.bushansirgur.moneymanager.repository.ProfileRepository;import lombok.RequiredArgsConstructor;import lombok.extern.slf4j.Slf4j;import org.springframework.beans.factory.annotation.Value;import org.springframework.scheduling.annotation.Scheduled;import org.springframework.stereotype.Service;import java.io.ByteArrayOutputStream;import java.math.BigDecimal;import java.time.LocalDate;import java.time.LocalDateTime;import java.time.format.DateTimeFormatter;import java.util.List;@Service@RequiredArgsConstructor@Slf4jpublic class NotificationService {    private final ProfileRepository profileRepository;    private final EmailService emailService;    private final ExpenseService expenseService;    private final IncomeService incomeService;    private final ExcelService excelService;    @Value("${money.manager.frontend.url}")    private String frontendUrl;    @Scheduled(cron = "0 0 22 * * *", zone = "Asia/Kolkata")    public void sendDailyReminder() {        log.info("Job started: sendDailyReminder()");        List<ProfileEntity> profiles = profileRepository.findByIsActiveTrue();        for (ProfileEntity profile : profiles) {            try {                String body = "Hi " + profile.getFullName() + ",<br><br>"                        + "This is a friendly reminder to log your income and expenses for today.<br><br>"                        + "<a href=" + frontendUrl + " style='display:inline-block;padding:10px 20px;"                        + "background-color:#7c3aed;color:#fff;text-decoration:none;border-radius:5px;"                        + "font-weight:bold;'>Open Money Manager</a>"                        + "<br><br>Best regards,<br>Money Manager Team";                emailService.sendEmail(profile.getEmail(),                        "Daily reminder: Log your income & expenses", body);            } catch (Exception e) {                log.warn("Failed to send reminder to {}: {}", profile.getEmail(), e.getMessage());            }        }        log.info("Job completed: sendDailyReminder()");    }    @Scheduled(cron = "0 0 23 * * *", zone = "Asia/Kolkata")    public void sendDailyFullReport() {        log.info("Job started: sendDailyFullReport()");        List<ProfileEntity> profiles = profileRepository.findByIsActiveTrue();        LocalDate today       = LocalDate.now();        LocalDateTime startOfDay = today.atStartOfDay();        LocalDateTime endOfDay   = today.atTime(23, 59, 59);        String dateLabel = today.format(DateTimeFormatter.ofPattern("dd MMM yyyy"));        String fileDate  = today.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));        for (ProfileEntity profile : profiles) {            try {                List<IncomeDTO>  todaysIncomes  = incomeService.getIncomesForUserOnDateRange(                        profile.getId(), startOfDay, endOfDay);                List<ExpenseDTO> todaysExpenses = expenseService.getExpensesForUserOnDateRange(                        profile.getId(), startOfDay, endOfDay);                if (todaysIncomes.isEmpty() && todaysExpenses.isEmpty()) {                    continue;                }                StringBuilder body = new StringBuilder();                body.append("Hi ").append(profile.getFullName()).append(",<br><br>")                        .append("Here is your complete financial summary for <strong>")                        .append(dateLabel).append("</strong>.<br><br>");                if (!todaysIncomes.isEmpty()) {                    BigDecimal totalIncome = todaysIncomes.stream()                            .map(IncomeDTO::getAmount)                            .reduce(BigDecimal.ZERO, BigDecimal::add);                    body.append("<h3 style='color:#16a34a;margin-bottom:8px;'>&#128176; Income</h3>")                            .append("<table style='border-collapse:collapse;width:100%;margin-bottom:20px;'>")                            .append("<tr style='background-color:#f0fdf4;'>")                            .append("<th style='border:1px solid #ddd;padding:8px;'>S.No</th>")                            .append("<th style='border:1px solid #ddd;padding:8px;'>Name</th>")                            .append("<th style='border:1px solid #ddd;padding:8px;'>Category</th>")                            .append("<th style='border:1px solid #ddd;padding:8px;'>Amount (&#8377;)</th>")                            .append("</tr>");                    int i = 1;                    for (IncomeDTO inc : todaysIncomes) {                        body.append("<tr>")                                .append("<td style='border:1px solid #ddd;padding:8px;'>").append(i++).append("</td>")                                .append("<td style='border:1px solid #ddd;padding:8px;'>").append(inc.getName()).append("</td>")                                .append("<td style='border:1px solid #ddd;padding:8px;'>")                                .append(inc.getCategoryName() != null ? inc.getCategoryName() : "N/A").append("</td>")                                .append("<td style='border:1px solid #ddd;padding:8px;'>").append(inc.getAmount()).append("</td>")                                .append("</tr>");                    }                    body.append("<tr style='background-color:#f0fdf4;font-weight:bold;'>")                            .append("<td colspan='3' style='border:1px solid #ddd;padding:8px;text-align:right;'>Total Income</td>")                            .append("<td style='border:1px solid #ddd;padding:8px;'>&#8377;").append(totalIncome).append("</td>")                            .append("</tr></table>");                } else {                    body.append("<p style='color:#6b7280;margin-bottom:16px;'>No income recorded today.</p>");                }                if (!todaysExpenses.isEmpty()) {                    BigDecimal totalExpense = todaysExpenses.stream()                            .map(ExpenseDTO::getAmount)                            .reduce(BigDecimal.ZERO, BigDecimal::add);                    body.append("<h3 style='color:#dc2626;margin-bottom:8px;'>&#128184; Expenses</h3>")                            .append("<table style='border-collapse:collapse;width:100%;margin-bottom:20px;'>")                            .append("<tr style='background-color:#fef2f2;'>")                            .append("<th style='border:1px solid #ddd;padding:8px;'>S.No</th>")                            .append("<th style='border:1px solid #ddd;padding:8px;'>Name</th>")                            .append("<th style='border:1px solid #ddd;padding:8px;'>Category</th>")                            .append("<th style='border:1px solid #ddd;padding:8px;'>Amount (&#8377;)</th>")                            .append("</tr>");                    int j = 1;                    for (ExpenseDTO exp : todaysExpenses) {                        body.append("<tr>")                                .append("<td style='border:1px solid #ddd;padding:8px;'>").append(j++).append("</td>")                                .append("<td style='border:1px solid #ddd;padding:8px;'>").append(exp.getName()).append("</td>")                                .append("<td style='border:1px solid #ddd;padding:8px;'>")                                .append(exp.getCategoryName() != null ? exp.getCategoryName() : "N/A").append("</td>")                                .append("<td style='border:1px solid #ddd;padding:8px;'>").append(exp.getAmount()).append("</td>")                                .append("</tr>");                    }                    body.append("<tr style='background-color:#fef2f2;font-weight:bold;'>")                            .append("<td colspan='3' style='border:1px solid #ddd;padding:8px;text-align:right;'>Total Expenses</td>")                            .append("<td style='border:1px solid #ddd;padding:8px;'>&#8377;").append(totalExpense).append("</td>")                            .append("</tr></table>");                } else {                    body.append("<p style='color:#6b7280;margin-bottom:16px;'>No expenses recorded today.</p>");                }                body.append("<p style='color:#6b7280;font-size:13px;'>")                        .append("The full report is attached as an Excel file with all transactions in a single sheet, sorted by date.")                        .append("</p><br>Best regards,<br>Money Manager Team");                ByteArrayOutputStream baos = new ByteArrayOutputStream();                excelService.writeFullReportToExcel(baos, todaysIncomes, todaysExpenses);                emailService.sendEmailWithAttachment(                        profile.getEmail(),                        "Daily Report — " + dateLabel,                        body.toString(),                        baos.toByteArray(),                        "daily_report_" + fileDate + ".xlsx"                );                log.info("Daily full report sent to {}", profile.getEmail());            } catch (Exception e) {                log.warn("Failed to send daily report to {}: {}", profile.getEmail(), e.getMessage());            }        }        log.info("Job completed: sendDailyFullReport()");    }}
+package in.bushansirgur.moneymanager.service;
+
+import in.bushansirgur.moneymanager.config.TimeConfig;
+import in.bushansirgur.moneymanager.dto.ExpenseDTO;
+import in.bushansirgur.moneymanager.dto.IncomeDTO;
+import in.bushansirgur.moneymanager.entity.ProfileEntity;
+import in.bushansirgur.moneymanager.repository.ProfileRepository;
+import in.bushansirgur.moneymanager.util.DateRange;
+import in.bushansirgur.moneymanager.util.UnsubscribeTokens;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.sql.Date;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Emails are first written to email_jobs and then sent from there, so a failed send is retried and
+ * a restart loses nothing. If the server was asleep at the scheduled time, the jobs are added when it wakes.
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class NotificationService {
+
+    private static final String REMINDER = "REMINDER";
+    private static final String REPORT = "REPORT";
+    private static final int MAX_ATTEMPTS = 5;
+    private static final int REPORT_HOUR = 6;
+    private static final int REMINDER_HOUR = 22;
+
+    private final JdbcTemplate jdbc;
+    private final ProfileRepository profileRepository;
+    private final EmailService emailService;
+    private final ExpenseService expenseService;
+    private final IncomeService incomeService;
+    private final ExcelService excelService;
+    private final UnsubscribeTokens unsubscribeTokens;
+    private final Clock clock;
+
+    @Value("${money.manager.frontend.url}")
+    private String frontendUrl;
+
+    @Value("${app.scheduling.enabled:true}")
+    private boolean schedulingEnabled;
+
+    private record Job(long id, long profileId, String kind, LocalDate date, int attempts) {
+    }
+
+    @Scheduled(cron = "0 0 22 * * *", zone = TimeConfig.ZONE)
+    @SchedulerLock(name = "queueReminders")
+    public void queueReminders() {
+        queue(REMINDER, LocalDate.now(clock));
+    }
+
+    /** The report for a day goes out the next morning, so late entries are included. */
+    @Scheduled(cron = "0 0 6 * * *", zone = TimeConfig.ZONE)
+    @SchedulerLock(name = "queueReports")
+    public void queueReports() {
+        queue(REPORT, LocalDate.now(clock).minusDays(1));
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void queueWhatWasMissed() {
+        if (!schedulingEnabled) {
+            return;
+        }
+        int hour = LocalDateTime.now(clock).getHour();
+        if (hour >= REPORT_HOUR) {
+            queue(REPORT, LocalDate.now(clock).minusDays(1));
+        }
+        if (hour >= REMINDER_HOUR) {
+            queue(REMINDER, LocalDate.now(clock));
+        }
+    }
+
+    private void queue(String kind, LocalDate date) {
+        int added = jdbc.update("""
+                INSERT INTO email_jobs (profile_id, kind, report_date, next_attempt_at)
+                SELECT id, ?, ?, ? FROM profile WHERE is_active AND emails_enabled
+                ON CONFLICT (profile_id, kind, report_date) DO NOTHING""",
+                kind, Date.valueOf(date), LocalDateTime.now(clock));
+        log.info("Queued {} {} emails for {}", added, kind, date);
+    }
+
+    @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
+    @SchedulerLock(name = "sendQueuedEmails")
+    public void sendQueuedEmails() {
+        List<Job> jobs = jdbc.query("""
+                        SELECT id, profile_id, kind, report_date, attempts FROM email_jobs
+                        WHERE status = 'PENDING' AND next_attempt_at <= ? ORDER BY next_attempt_at, id LIMIT 100""",
+                (row, i) -> new Job(row.getLong(1), row.getLong(2), row.getString(3),
+                        row.getDate(4).toLocalDate(), row.getInt(5)),
+                LocalDateTime.now(clock));
+        if (jobs.isEmpty()) {
+            return;
+        }
+        Map<Long, ProfileEntity> profiles = profileRepository
+                .findAllById(jobs.stream().map(Job::profileId).distinct().toList())
+                .stream().collect(Collectors.toMap(ProfileEntity::getId, Function.identity()));
+
+        // Reports: read each day's entries for everyone at once, not once per user.
+        Map<LocalDate, List<Long>> reportIds = jobs.stream().filter(j -> j.kind().equals(REPORT))
+                .collect(Collectors.groupingBy(Job::date, Collectors.mapping(Job::profileId, Collectors.toList())));
+        Map<LocalDate, Map<Long, List<IncomeDTO>>> incomes = reportIds.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey,
+                        e -> incomeService.getIncomesByProfile(e.getValue(), DateRange.day(e.getKey()))));
+        Map<LocalDate, Map<Long, List<ExpenseDTO>>> expenses = reportIds.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey,
+                        e -> expenseService.getExpensesByProfile(e.getValue(), DateRange.day(e.getKey()))));
+
+        for (Job job : jobs) {
+            ProfileEntity profile = profiles.get(job.profileId());
+            boolean staleReminder = job.kind().equals(REMINDER) && job.date().isBefore(LocalDate.now(clock));
+            if (profile == null || !profile.isEmailsEnabled() || staleReminder) {
+                finish(job, "SKIPPED");
+                continue;
+            }
+            try {
+                if (job.kind().equals(REMINDER)) {
+                    sendReminder(profile);
+                } else {
+                    List<IncomeDTO> in = incomes.get(job.date()).getOrDefault(profile.getId(), List.of());
+                    List<ExpenseDTO> out = expenses.get(job.date()).getOrDefault(profile.getId(), List.of());
+                    if (in.isEmpty() && out.isEmpty()) {
+                        finish(job, "SKIPPED");
+                        continue;
+                    }
+                    sendReport(profile, job.date(), in, out);
+                }
+                finish(job, "SENT");
+            } catch (Exception e) {
+                retryLater(job, e);
+            }
+        }
+    }
+
+    private void finish(Job job, String status) {
+        jdbc.update("UPDATE email_jobs SET status = ? WHERE id = ?", status, job.id());
+    }
+
+    private void retryLater(Job job, Exception e) {
+        int attempts = job.attempts() + 1;
+        log.warn("Email job {} failed (attempt {}): {}", job.id(), attempts, e.getMessage());
+        jdbc.update("UPDATE email_jobs SET attempts = ?, status = ?, next_attempt_at = ? WHERE id = ?",
+                attempts, attempts >= MAX_ATTEMPTS ? "FAILED" : "PENDING",
+                LocalDateTime.now(clock).plusMinutes(15L * attempts), job.id());
+    }
+
+    private void sendReminder(ProfileEntity profile) {
+        emailService.sendEmail(profile.getEmail(), "Daily reminder: Log your income & expenses",
+                "<p>Hi " + HtmlUtils.htmlEscape(profile.getFullName()) + ",</p>"
+                        + "<p>Remember to log your income and expenses for today.</p>"
+                        + "<p><a href=\"" + frontendUrl + "\">Open Money Manager</a></p>"
+                        + footer(profile));
+    }
+
+    private void sendReport(ProfileEntity profile, LocalDate date, List<IncomeDTO> incomes,
+                            List<ExpenseDTO> expenses) throws IOException {
+        String label = date.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH));
+        StringBuilder body = new StringBuilder("<p>Hi ").append(HtmlUtils.htmlEscape(profile.getFullName()))
+                .append(",</p><p>Here is your summary for <strong>").append(label).append("</strong>.</p>");
+        table(body, "Income", incomes.stream()
+                .map(i -> new Row(i.getName(), i.getCategoryName(), i.getAmount())).toList());
+        table(body, "Expenses", expenses.stream()
+                .map(e -> new Row(e.getName(), e.getCategoryName(), e.getAmount())).toList());
+        body.append("<p>The attached Excel file has every entry on one sheet.</p>").append(footer(profile));
+
+        ByteArrayOutputStream file = new ByteArrayOutputStream();
+        excelService.writeFullReportToExcel(file, incomes, expenses);
+        emailService.sendEmailWithAttachment(profile.getEmail(), "Daily Report — " + label, body.toString(),
+                file.toByteArray(), "daily_report_" + date + ".xlsx");
+    }
+
+    private record Row(String name, String category, BigDecimal amount) {
+    }
+
+    private void table(StringBuilder body, String title, List<Row> rows) {
+        body.append("<h3>").append(title).append("</h3>");
+        if (rows.isEmpty()) {
+            body.append("<p>Nothing recorded.</p>");
+            return;
+        }
+        String cell = "<td style=\"border:1px solid #ddd;padding:8px\">";
+        body.append("<table style=\"border-collapse:collapse;width:100%\">");
+        BigDecimal total = BigDecimal.ZERO;
+        for (Row row : rows) {
+            body.append("<tr>").append(cell).append(HtmlUtils.htmlEscape(row.name()))
+                    .append("</td>").append(cell).append(HtmlUtils.htmlEscape(row.category()))
+                    .append("</td>").append(cell).append("&#8377;").append(row.amount()).append("</td></tr>");
+            total = total.add(row.amount());
+        }
+        body.append("<tr><td colspan=\"2\" style=\"padding:8px;text-align:right\"><strong>Total</strong></td>")
+                .append(cell).append("<strong>&#8377;").append(total).append("</strong></td></tr></table>");
+    }
+
+    private String footer(ProfileEntity profile) {
+        return "<p style=\"color:#6b7280;font-size:12px\"><a href=\"" + frontendUrl + "/unsubscribe?token="
+                + unsubscribeTokens.create(profile.getId()) + "\">Stop these emails</a></p>";
+    }
+}

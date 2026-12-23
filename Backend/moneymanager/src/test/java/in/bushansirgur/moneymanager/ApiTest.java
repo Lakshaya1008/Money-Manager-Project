@@ -1,6 +1,14 @@
 package in.bushansirgur.moneymanager;
 
 import in.bushansirgur.moneymanager.service.EmailService;
+import in.bushansirgur.moneymanager.service.NotificationService;
+import org.mockito.ArgumentCaptor;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,7 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Calls the real application over HTTP, on a real PostgreSQL built by the Flyway migrations. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "jwt.secret=test-secret-that-is-long-enough-for-hs256-signing",
-        "spring.jpa.hibernate.ddl-auto=validate"})
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "app.scheduling.enabled=false"})
 class ApiTest {
 
     @ServiceConnection
@@ -227,6 +236,49 @@ class ApiTest {
         assertEquals("Snacks", dashboard.body().get("expenseByCategory").get(0).get("name").asString());
         assertEquals(25, dashboard.body().get("expenseByCategory").get(0).get("amount").asInt());
         assertEquals("UP", call("GET", "/health", null, null).body().get("status").asString());
+    }
+
+    @Autowired
+    NotificationService notifications;
+
+    @Test
+    void theReportEscapesNamesIsSentOnceAndCanBeUnsubscribed() throws Exception {
+        jdbc.update("UPDATE profile SET emails_enabled = FALSE");
+        String token = user();
+        long id = call("GET", "/profile", token, null).body().get("id").asLong();
+        long category = category(token, "EXPENSE", "Snacks");
+        String yesterday = LocalDate.now(ZoneId.of("Asia/Kolkata")).minusDays(1).toString();
+        call("POST", "/expenses", token, "{\"name\":\"<b>tea</b>\",\"amount\":5,\"categoryId\":" + category
+                + ",\"date\":\"" + yesterday + "T23:30:00\"}");
+
+        notifications.queueReports();
+        notifications.queueReports();
+        notifications.sendQueuedEmails();
+        notifications.sendQueuedEmails();
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(emailService, times(1)).sendEmailWithAttachment(any(), any(), body.capture(), any(), any());
+        assertTrue(body.getValue().contains("&lt;b&gt;tea"));
+
+        String link = body.getValue().substring(body.getValue().indexOf("unsubscribe?token=") + 18);
+        String unsubscribe = link.substring(0, link.indexOf('"'));
+        assertEquals(200, call("POST", "/unsubscribe", null, "{\"token\":\"" + unsubscribe + "\"}").status());
+        assertEquals(400, call("POST", "/unsubscribe", null, "{\"token\":\"" + id + ".forged\"}").status());
+        assertEquals(false, jdbc.queryForObject("SELECT emails_enabled FROM profile WHERE id = ?", Boolean.class, id));
+    }
+
+    @Test
+    void aFailedEmailIsKeptForAnotherTry() throws Exception {
+        jdbc.update("UPDATE profile SET emails_enabled = FALSE");
+        String token = user();
+        long id = call("GET", "/profile", token, null).body().get("id").asLong();
+        doThrow(new RuntimeException("mail server down")).when(emailService).sendEmail(any(), any(), any());
+
+        notifications.queueReminders();
+        notifications.sendQueuedEmails();
+
+        assertEquals("PENDING 1", jdbc.queryForObject(
+                "SELECT status || ' ' || attempts FROM email_jobs WHERE profile_id = ?", String.class, id));
     }
 
     @Test

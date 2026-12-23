@@ -1,5 +1,6 @@
 package in.bushansirgur.moneymanager.service;
 
+import in.bushansirgur.moneymanager.util.UnsubscribeTokens;
 import in.bushansirgur.moneymanager.entity.CategoryEntity;
 import in.bushansirgur.moneymanager.entity.CategoryType;
 import in.bushansirgur.moneymanager.repository.CategoryRepository;
@@ -49,6 +50,7 @@ public class ProfileService {
     private final JwtUtil jwtUtil;
     private final RateLimiter rateLimiter;
     private final CategoryRepository categoryRepository;
+    private final UnsubscribeTokens unsubscribeTokens;
 
     private static final String DUMMY_HASH = "$2a$10$7EqJtq98hPqEX7fNZaFWoOa5gdJ9C9wYxhT6dmLY3o2dQv3qPbG6e";
 
@@ -209,8 +211,19 @@ public class ProfileService {
         if (profileDTO.getProfileImageUrl() != null) {
             currentProfile.setProfileImageUrl(profileDTO.getProfileImageUrl());
         }
+        if (profileDTO.getEmailsEnabled() != null) {
+            currentProfile.setEmailsEnabled(profileDTO.getEmailsEnabled());
+        }
         currentProfile = profileRepository.save(currentProfile);
         return toDTO(currentProfile);
+    }
+
+    public void unsubscribe(String token) {
+        ProfileEntity profile = unsubscribeTokens.verify(token)
+                .flatMap(profileRepository::findById)
+                .orElseThrow(() -> new ValidationException("token", "This unsubscribe link is not valid."));
+        profile.setEmailsEnabled(false);
+        profileRepository.save(profile);
     }
 
     public Map<String, Object> authenticateAndGenerateToken(AuthDTO authDTO, String ip) {
@@ -301,6 +314,7 @@ public class ProfileService {
                 .fullName(profileEntity.getFullName())
                 .email(profileEntity.getEmail())
                 .profileImageUrl(profileEntity.getProfileImageUrl())
+                .emailsEnabled(profileEntity.isEmailsEnabled())
                 .createdAt(profileEntity.getCreatedAt())
                 .updatedAt(profileEntity.getUpdatedAt())
                 .build();

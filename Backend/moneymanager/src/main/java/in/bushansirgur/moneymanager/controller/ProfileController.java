@@ -91,6 +91,15 @@ public class ProfileController {
         return ResponseEntity.ok(response);
     }
 
+    @PostMapping("/unsubscribe")
+    public ResponseEntity<Map<String, Object>> unsubscribe(@RequestBody Map<String, String> body) {
+        profileService.unsubscribe(body.get("token"));
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("timestamp", LocalDateTime.now().toString());
+        response.put("message", "You will not get reminder or report emails any more.");
+        return ResponseEntity.ok(response);
+    }
+
     @PostMapping("/reset-password")
     public ResponseEntity<Map<String, Object>> resetPassword(@RequestBody Map<String, String> body) {
         profileService.resetPassword(body.get("token"), body.get("newPassword"));

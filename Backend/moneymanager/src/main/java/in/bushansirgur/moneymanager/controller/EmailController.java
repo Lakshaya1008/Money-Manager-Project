@@ -4,7 +4,7 @@ import in.bushansirgur.moneymanager.entity.ProfileEntity;
 import in.bushansirgur.moneymanager.service.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -25,7 +25,7 @@ public class EmailController {
     private final EmailService emailService;
     private final ProfileService profileService;
 
-    @GetMapping("/income-excel")
+    @PostMapping("/income-excel")
     public ResponseEntity<Map<String, Object>> emailIncomeExcel() throws IOException {
         ProfileEntity profile = profileService.getCurrentProfile();
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -38,7 +38,7 @@ public class EmailController {
         return ResponseEntity.ok(buildSuccessResponse("Income report sent successfully to " + profile.getEmail()));
     }
 
-    @GetMapping("/expense-excel")
+    @PostMapping("/expense-excel")
     public ResponseEntity<Map<String, Object>> emailExpenseExcel() throws IOException {
         ProfileEntity profile = profileService.getCurrentProfile();
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -50,15 +50,6 @@ public class EmailController {
                 baos.toByteArray(),
                 "expenses.xlsx");
         return ResponseEntity.ok(buildSuccessResponse("Expense report sent successfully to " + profile.getEmail()));
-    }
-
-    @GetMapping("/test")
-    public ResponseEntity<Map<String, Object>> sendTestEmail() {
-        ProfileEntity profile = profileService.getCurrentProfile();
-        String subject = "Test Email from Money Manager";
-        String body = "This is a test email to verify your email configuration is working correctly.";
-        emailService.sendEmail(profile.getEmail(), subject, body);
-        return ResponseEntity.ok(buildSuccessResponse("Test email sent successfully to " + profile.getEmail()));
     }
 
     private Map<String, Object> buildSuccessResponse(String message) {

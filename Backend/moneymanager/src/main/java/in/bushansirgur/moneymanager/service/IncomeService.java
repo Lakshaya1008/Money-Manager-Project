@@ -1,5 +1,7 @@
 package in.bushansirgur.moneymanager.service;
 
+import java.util.Map;
+import java.util.stream.Collectors;
 import in.bushansirgur.moneymanager.util.DateRange;
 import java.time.Clock;
 import org.springframework.data.domain.Pageable;
@@ -138,10 +140,12 @@ public class IncomeService {
                 .stream().map(this::toDTO).toList();
     }
 
+    /** Entries of several users in one query, for the daily report. */
     @Transactional(readOnly = true)
-    public List<IncomeDTO> getIncomesForUserOnDateRange(Long profileId, LocalDateTime start, LocalDateTime end) {
-        return incomeRepository.findByProfileIdAndDateBetween(profileId, start, end)
-                .stream().map(this::toDTO).toList();
+    public Map<Long, List<IncomeDTO>> getIncomesByProfile(List<Long> profileIds, DateRange range) {
+        return incomeRepository.findForProfiles(profileIds, range.start(), range.end()).stream()
+                .collect(Collectors.groupingBy(entry -> entry.getProfile().getId(),
+                        Collectors.mapping(this::toDTO, Collectors.toList())));
     }
 
     private IncomeEntity toEntity(IncomeDTO dto, ProfileEntity profile, CategoryEntity category) {

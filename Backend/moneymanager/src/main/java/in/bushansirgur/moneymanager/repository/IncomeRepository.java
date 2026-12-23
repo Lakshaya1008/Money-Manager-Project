@@ -35,4 +35,7 @@ public interface IncomeRepository extends JpaRepository<IncomeEntity, Long> {
     //select * from tbl_incomes where profile_id = ?1 and date between ?2 and ?3 with category fetch
     @Query("SELECT i FROM IncomeEntity i LEFT JOIN FETCH i.category WHERE i.profile.id = :profileId AND i.date BETWEEN :startDate AND :endDate")
     List<IncomeEntity> findByProfileIdAndDateBetween(@Param("profileId") Long profileId, @Param("startDate") LocalDateTime startDate, @Param("endDate") LocalDateTime endDate);
+
+    @Query("SELECT e FROM IncomeEntity e LEFT JOIN FETCH e.category WHERE e.profile.id IN :profileIds AND e.date BETWEEN :startDate AND :endDate ORDER BY e.date")
+    List<IncomeEntity> findForProfiles(@Param("profileIds") List<Long> profileIds, @Param("startDate") LocalDateTime startDate, @Param("endDate") LocalDateTime endDate);
 }

@@ -40,4 +40,7 @@ public interface ExpenseRepository extends JpaRepository<ExpenseEntity, Long> {
     @Query("SELECT new in.bushansirgur.moneymanager.dto.CategoryTotal(e.category.name, SUM(e.amount)) FROM ExpenseEntity e "
             + "WHERE e.profile.id = :profileId GROUP BY e.category.id, e.category.name ORDER BY SUM(e.amount) DESC")
     List<CategoryTotal> totalsByCategory(@Param("profileId") Long profileId);
+
+    @Query("SELECT e FROM ExpenseEntity e LEFT JOIN FETCH e.category WHERE e.profile.id IN :profileIds AND e.date BETWEEN :startDate AND :endDate ORDER BY e.date")
+    List<ExpenseEntity> findForProfiles(@Param("profileIds") List<Long> profileIds, @Param("startDate") LocalDateTime startDate, @Param("endDate") LocalDateTime endDate);
 }
