@@ -251,7 +251,7 @@ public class NotificationService {
         String cell = "<td style=\"border-bottom:1px solid #C9D8E6;padding:8px 4px";
         body.append("<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;margin:0 0 14px\">");
         for (Row row : rows) {
-            body.append("<tr>").append(cell).append("\">").append(HtmlUtils.htmlEscape(row.name()))
+            body.append("<tr>").append(cell).append(";word-break:break-word\">").append(HtmlUtils.htmlEscape(row.name()))
                     .append("<br><span style=\"font-size:12px;color:#5A6474\">")
                     .append(HtmlUtils.htmlEscape(row.category())).append("</span></td>")
                     .append(cell).append(";text-align:right;white-space:nowrap\">")
@@ -261,7 +261,7 @@ public class NotificationService {
     }
 
     private String footer(ProfileEntity profile) {
-        return "You get these because reminders are on in your profile. <a href=\"" + frontendUrl + "/unsubscribe?token="
+        return "You get these because reminder and report emails are on in your profile. <a href=\"" + frontendUrl + "/unsubscribe?token="
                 + unsubscribeTokens.create(profile.getId()) + "\" style=\"color:#1D4E89\">Stop these emails</a>";
     }
 }
