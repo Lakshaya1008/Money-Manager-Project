@@ -1,6 +1,7 @@
 package in.bushansirgur.moneymanager.repository;
 
 import in.bushansirgur.moneymanager.entity.CategoryEntity;
+import in.bushansirgur.moneymanager.entity.CategoryType;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -15,7 +16,7 @@ public interface CategoryRepository extends JpaRepository<CategoryEntity, Long> 
     Optional<CategoryEntity> findByIdAndProfileId(Long id, Long profileId);
 
     //select * from tbl_categories where type = ?1 and profile_id = ?2
-    List<CategoryEntity> findByTypeAndProfileId(String type, Long profileId);
+    List<CategoryEntity> findByTypeAndProfileId(CategoryType type, Long profileId);
 
     Boolean existsByNameAndProfileId(String name, Long profileId);
 }

@@ -2,6 +2,7 @@ package in.bushansirgur.moneymanager.service;
 
 import in.bushansirgur.moneymanager.dto.CategoryDTO;
 import in.bushansirgur.moneymanager.entity.CategoryEntity;
+import in.bushansirgur.moneymanager.entity.CategoryType;
 import in.bushansirgur.moneymanager.entity.ProfileEntity;
 import in.bushansirgur.moneymanager.exception.DuplicateResourceException;
 import in.bushansirgur.moneymanager.exception.ResourceNotFoundException;
@@ -62,7 +63,7 @@ public class CategoryService {
             throw new ValidationException("type",
                     "Invalid category type '" + type + "'. Valid types are: INCOME, EXPENSE");
 
-        List<CategoryEntity> entities = categoryRepository.findByTypeAndProfileId(upperType, profile.getId());
+        List<CategoryEntity> entities = categoryRepository.findByTypeAndProfileId(CategoryType.valueOf(upperType), profile.getId());
         return entities.stream().map(this::toDTO).toList();
     }
 
@@ -114,7 +115,7 @@ public class CategoryService {
                 .name(dto.getName())
                 .icon(dto.getIcon())
                 .profile(profile)
-                .type(dto.getType().toUpperCase())
+                .type(CategoryType.valueOf(dto.getType().toUpperCase()))
                 .build();
     }
 
@@ -124,7 +125,7 @@ public class CategoryService {
                 .profileId(entity.getProfile() != null ? entity.getProfile().getId() : null)
                 .name(entity.getName())
                 .icon(entity.getIcon())
-                .type(entity.getType())
+                .type(entity.getType() != null ? entity.getType().name() : null)
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())
                 .build();

@@ -2,6 +2,7 @@ package in.bushansirgur.moneymanager.service;
 
 import in.bushansirgur.moneymanager.dto.ExpenseDTO;
 import in.bushansirgur.moneymanager.entity.CategoryEntity;
+import in.bushansirgur.moneymanager.entity.CategoryType;
 import in.bushansirgur.moneymanager.entity.ExpenseEntity;
 import in.bushansirgur.moneymanager.entity.ProfileEntity;
 import in.bushansirgur.moneymanager.exception.ResourceNotFoundException;
@@ -44,7 +45,7 @@ public class ExpenseService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Category with ID " + dto.getCategoryId() + " not found. Please create this category first or use a valid category ID from your categories list."));
 
-        if (category.getType() != null && !category.getType().equalsIgnoreCase("EXPENSE"))
+        if (category.getType() != CategoryType.EXPENSE)
             throw new ValidationException("categoryId",
                     "Category '" + category.getName() + "' is not an expense category. Please select a category with type 'EXPENSE'.");
 
@@ -197,7 +198,7 @@ public class ExpenseService {
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Category with ID " + dto.getCategoryId() + " not found."));
 
-            if (category.getType() != null && !category.getType().equalsIgnoreCase("EXPENSE")) {
+            if (category.getType() != CategoryType.EXPENSE) {
                 throw new ValidationException("categoryId",
                         "Category '" + category.getName() + "' is not an expense category.");
             }

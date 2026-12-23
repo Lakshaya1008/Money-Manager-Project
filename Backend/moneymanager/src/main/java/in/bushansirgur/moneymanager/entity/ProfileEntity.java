@@ -9,7 +9,8 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "profile")
-@Data
+@Getter
+@Setter
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder
@@ -36,6 +37,18 @@ public class ProfileEntity {
     private LocalDateTime updatedAt;
 
     private Boolean isActive;
+
+    /** Raised on every password change; a token carrying an older number is refused. */
+    @Builder.Default
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
+    @Column(name = "activation_token_expiry")
+    private LocalDateTime activationTokenExpiry;
+
+    @Builder.Default
+    @Column(name = "emails_enabled", nullable = false)
+    private boolean emailsEnabled = true;
 
     @Column(name = "activation_token")
     private String activationToken;

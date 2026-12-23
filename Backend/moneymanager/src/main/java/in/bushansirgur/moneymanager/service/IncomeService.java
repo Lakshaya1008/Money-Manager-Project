@@ -2,6 +2,7 @@ package in.bushansirgur.moneymanager.service;
 
 import in.bushansirgur.moneymanager.dto.IncomeDTO;
 import in.bushansirgur.moneymanager.entity.CategoryEntity;
+import in.bushansirgur.moneymanager.entity.CategoryType;
 import in.bushansirgur.moneymanager.entity.IncomeEntity;
 import in.bushansirgur.moneymanager.entity.ProfileEntity;
 import in.bushansirgur.moneymanager.exception.ResourceNotFoundException;
@@ -44,7 +45,7 @@ public class IncomeService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Category with ID " + dto.getCategoryId() + " not found."));
 
-        if (category.getType() != null && !category.getType().equalsIgnoreCase("INCOME"))
+        if (category.getType() != CategoryType.INCOME)
             throw new ValidationException("categoryId",
                     "Category '" + category.getName() + "' is not an income category.");
 
@@ -77,7 +78,7 @@ public class IncomeService {
             CategoryEntity category = categoryRepository.findByIdAndProfileId(dto.getCategoryId(), profile.getId())
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Category with ID " + dto.getCategoryId() + " not found."));
-            if (category.getType() != null && !category.getType().equalsIgnoreCase("INCOME"))
+            if (category.getType() != CategoryType.INCOME)
                 throw new ValidationException("categoryId",
                         "Category '" + category.getName() + "' is not an income category.");
             existing.setCategory(category);
