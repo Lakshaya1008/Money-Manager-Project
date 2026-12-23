@@ -18,5 +18,5 @@ public interface CategoryRepository extends JpaRepository<CategoryEntity, Long> 
     //select * from tbl_categories where type = ?1 and profile_id = ?2
     List<CategoryEntity> findByTypeAndProfileId(CategoryType type, Long profileId);
 
-    Boolean existsByNameAndProfileId(String name, Long profileId);
+    boolean existsByNameIgnoreCaseAndTypeAndProfileId(String name, CategoryType type, Long profileId);
 }

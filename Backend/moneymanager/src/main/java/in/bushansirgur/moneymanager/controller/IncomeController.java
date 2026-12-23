@@ -1,5 +1,6 @@
 package in.bushansirgur.moneymanager.controller;
 
+import jakarta.validation.Valid;
 import in.bushansirgur.moneymanager.dto.IncomeDTO;
 import in.bushansirgur.moneymanager.service.IncomeService;
 import lombok.RequiredArgsConstructor;
@@ -17,7 +18,7 @@ public class IncomeController {
     private final IncomeService incomeService;
 
     @PostMapping
-    public ResponseEntity<IncomeDTO> addIncome(@RequestBody IncomeDTO dto) {
+    public ResponseEntity<IncomeDTO> addIncome(@Valid @RequestBody IncomeDTO dto) {
         return ResponseEntity.status(HttpStatus.CREATED).body(incomeService.addIncome(dto));
     }
 
@@ -30,7 +31,7 @@ public class IncomeController {
     // Only fields provided in the request body are updated (partial update).
     // Returns the updated income so the frontend can refresh the list without a full reload.
     @PutMapping("/{id}")
-    public ResponseEntity<IncomeDTO> updateIncome(@PathVariable Long id, @RequestBody IncomeDTO dto) {
+    public ResponseEntity<IncomeDTO> updateIncome(@PathVariable Long id, @Valid @RequestBody IncomeDTO dto) {
         return ResponseEntity.ok(incomeService.updateIncome(id, dto));
     }
 

@@ -1,7 +1,7 @@
 package in.bushansirgur.moneymanager.repository;
 
 import in.bushansirgur.moneymanager.entity.IncomeEntity;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -29,7 +29,7 @@ public interface IncomeRepository extends JpaRepository<IncomeEntity, Long> {
             @Param("startDate") LocalDateTime startDate,
             @Param("endDate") LocalDateTime endDate,
             @Param("keyword") String keyword,
-            Sort sort
+            Pageable page
     );
 
     //select * from tbl_incomes where profile_id = ?1 and date between ?2 and ?3 with category fetch

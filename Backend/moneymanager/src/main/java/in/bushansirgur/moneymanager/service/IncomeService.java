@@ -1,5 +1,8 @@
 package in.bushansirgur.moneymanager.service;
 
+import in.bushansirgur.moneymanager.util.DateRange;
+import java.time.Clock;
+import org.springframework.data.domain.Pageable;
 import in.bushansirgur.moneymanager.dto.IncomeDTO;
 import in.bushansirgur.moneymanager.entity.CategoryEntity;
 import in.bushansirgur.moneymanager.entity.CategoryType;
@@ -27,6 +30,7 @@ public class IncomeService {
     private final CategoryRepository categoryRepository;
     private final IncomeRepository incomeRepository;
     private final ProfileService profileService;
+    private final Clock clock;
 
     @Transactional
     public IncomeDTO addIncome(IncomeDTO dto) {
@@ -39,7 +43,7 @@ public class IncomeService {
         if (dto.getCategoryId() == null)
             throw new ValidationException("categoryId", "Category ID is required. Please select a category for this income.");
 
-        if (dto.getDate() == null) dto.setDate(LocalDateTime.now());
+        if (dto.getDate() == null) dto.setDate(LocalDateTime.now(clock));
 
         CategoryEntity category = categoryRepository.findByIdAndProfileId(dto.getCategoryId(), profile.getId())
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -91,10 +95,8 @@ public class IncomeService {
     @Transactional(readOnly = true)
     public List<IncomeDTO> getCurrentMonthIncomesForCurrentUser() {
         ProfileEntity profile = profileService.getCurrentProfile();
-        LocalDate now = LocalDate.now();
-        LocalDateTime startDate = now.withDayOfMonth(1).atStartOfDay();
-        LocalDateTime endDate = now.withDayOfMonth(now.lengthOfMonth()).atTime(23, 59, 59);
-        return incomeRepository.findByProfileIdAndDateBetween(profile.getId(), startDate, endDate)
+        DateRange month = DateRange.month(clock);
+        return incomeRepository.findByProfileIdAndDateBetween(profile.getId(), month.start(), month.end())
                 .stream().map(this::toDTO).toList();
     }
 
@@ -124,12 +126,15 @@ public class IncomeService {
 
     @Transactional(readOnly = true)
     public List<IncomeDTO> filterIncomes(LocalDateTime startDate, LocalDateTime endDate, String keyword, Sort sort) {
+        return filterIncomes(startDate, endDate, keyword, Pageable.unpaged(sort));
+    }
+
+    @Transactional(readOnly = true)
+    public List<IncomeDTO> filterIncomes(LocalDateTime startDate, LocalDateTime endDate, String keyword, Pageable page) {
         ProfileEntity profile = profileService.getCurrentProfile();
-        LocalDateTime start = startDate != null ? startDate : LocalDateTime.of(2000, 1, 1, 0, 0, 0);
-        LocalDateTime end   = endDate   != null ? endDate   : LocalDateTime.now().plusYears(10);
-        String kw = keyword != null ? keyword : "";
+        DateRange range = DateRange.of(startDate, endDate, clock);
         return incomeRepository.findByProfileIdAndDateBetweenAndNameContainingIgnoreCase(
-                        profile.getId(), start, end, kw, sort)
+                        profile.getId(), range.start(), range.end(), keyword != null ? keyword : "", page)
                 .stream().map(this::toDTO).toList();
     }
 
@@ -141,7 +146,7 @@ public class IncomeService {
 
     private IncomeEntity toEntity(IncomeDTO dto, ProfileEntity profile, CategoryEntity category) {
         return IncomeEntity.builder()
-                .name(dto.getName())
+                .name(dto.getName().trim())
                 .icon(dto.getIcon())
                 .amount(dto.getAmount())
                 .date(dto.getDate())

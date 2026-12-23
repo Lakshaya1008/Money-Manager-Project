@@ -75,6 +75,7 @@ public class DashboardService {
         returnValue.put("recent5Expenses", latestExpenses);
         returnValue.put("recent5Incomes", latestIncomes);
         returnValue.put("recentTransactions", recentTransactions);
+        returnValue.put("expenseByCategory", expenseService.getExpenseByCategoryForCurrentUser());
         return returnValue;
     }
 }

@@ -1,5 +1,7 @@
 package in.bushansirgur.moneymanager.service;
 
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
 import in.bushansirgur.moneymanager.dto.ExpenseDTO;
 import in.bushansirgur.moneymanager.dto.IncomeDTO;
 import org.apache.poi.ss.usermodel.Row;
@@ -12,7 +14,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -22,16 +23,26 @@ import java.util.stream.IntStream;
 public class ExcelService {
 
     // e.g. "03 Apr 2026"
-    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd MMM yyyy");
+    private static void setDate(Cell cell, LocalDateTime date, CellStyle style) {
+        if (date == null) {
+            cell.setCellValue("N/A");
+            return;
+        }
+        cell.setCellValue(date.toLocalDate());
+        cell.setCellStyle(style);
+    }
 
-    private String formatDate(LocalDateTime dt) {
-        return dt != null ? dt.format(DATE_FMT) : "N/A";
+    private static CellStyle dateStyle(Workbook workbook) {
+        CellStyle style = workbook.createCellStyle();
+        style.setDataFormat(workbook.createDataFormat().getFormat("dd mmm yyyy"));
+        return style;
     }
 
     public void writeIncomesToExcel(OutputStream httpStream, List<IncomeDTO> incomes) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (Workbook workbook = new XSSFWorkbook()) {
             Sheet sheet = workbook.createSheet("Incomes");
+            CellStyle dateStyle = dateStyle(workbook);
             buildHeaderRow(sheet, "S.No", "Name", "Category", "Amount", "Date");
             IntStream.range(0, incomes.size()).forEach(i -> {
                 IncomeDTO income = incomes.get(i);
@@ -40,7 +51,7 @@ public class ExcelService {
                 row.createCell(1).setCellValue(income.getName() != null ? income.getName() : "N/A");
                 row.createCell(2).setCellValue(income.getCategoryName() != null ? income.getCategoryName() : "N/A");
                 row.createCell(3).setCellValue(income.getAmount() != null ? income.getAmount().doubleValue() : 0);
-                row.createCell(4).setCellValue(formatDate(income.getDate()));
+                setDate(row.createCell(4), income.getDate(), dateStyle);
             });
             workbook.write(baos);
         }
@@ -52,6 +63,7 @@ public class ExcelService {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (Workbook workbook = new XSSFWorkbook()) {
             Sheet sheet = workbook.createSheet("Expenses");
+            CellStyle dateStyle = dateStyle(workbook);
             buildHeaderRow(sheet, "S.No", "Name", "Category", "Amount", "Date");
             IntStream.range(0, expenses.size()).forEach(i -> {
                 ExpenseDTO expense = expenses.get(i);
@@ -60,7 +72,7 @@ public class ExcelService {
                 row.createCell(1).setCellValue(expense.getName() != null ? expense.getName() : "N/A");
                 row.createCell(2).setCellValue(expense.getCategoryName() != null ? expense.getCategoryName() : "N/A");
                 row.createCell(3).setCellValue(expense.getAmount() != null ? expense.getAmount().doubleValue() : 0);
-                row.createCell(4).setCellValue(formatDate(expense.getDate()));
+                setDate(row.createCell(4), expense.getDate(), dateStyle);
             });
             workbook.write(baos);
         }
@@ -102,6 +114,7 @@ public class ExcelService {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (Workbook workbook = new XSSFWorkbook()) {
             Sheet sheet = workbook.createSheet("All Transactions");
+            CellStyle dateStyle = dateStyle(workbook);
             buildHeaderRow(sheet, "S.No", "Type", "Name", "Category", "Amount", "Date");
 
             for (int i = 0; i < rows.size(); i++) {
@@ -112,7 +125,7 @@ public class ExcelService {
                 row.createCell(2).setCellValue(tx.name());
                 row.createCell(3).setCellValue(tx.category());
                 row.createCell(4).setCellValue(tx.amount());
-                row.createCell(5).setCellValue(formatDate(tx.date()));
+                setDate(row.createCell(5), tx.date(), dateStyle);
             }
 
             workbook.write(baos);

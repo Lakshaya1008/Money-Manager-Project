@@ -36,7 +36,9 @@ public class CategoryService {
             throw new ValidationException("type",
                     "Invalid category type '" + categoryDTO.getType() + "'. Valid types are: INCOME, EXPENSE");
 
-        if (categoryRepository.existsByNameAndProfileId(categoryDTO.getName(), profile.getId()))
+        categoryDTO.setName(categoryDTO.getName().trim());
+        if (categoryRepository.existsByNameIgnoreCaseAndTypeAndProfileId(
+                categoryDTO.getName(), CategoryType.valueOf(type), profile.getId()))
             throw new DuplicateResourceException("Category", "name", categoryDTO.getName());
 
         CategoryEntity newCategory = toEntity(categoryDTO, profile);
@@ -76,8 +78,9 @@ public class CategoryService {
         if (dto.getName() != null && dto.getName().trim().isEmpty())
             throw new ValidationException("name", "Category name cannot be empty");
 
-        if (dto.getName() != null && !dto.getName().equals(existing.getName())) {
-            if (categoryRepository.existsByNameAndProfileId(dto.getName(), profile.getId()))
+        if (dto.getName() != null) dto.setName(dto.getName().trim());
+        if (dto.getName() != null && !dto.getName().equalsIgnoreCase(existing.getName())) {
+            if (categoryRepository.existsByNameIgnoreCaseAndTypeAndProfileId(dto.getName(), existing.getType(), profile.getId()))
                 throw new DuplicateResourceException("Category", "name", dto.getName());
         }
 
@@ -88,10 +91,6 @@ public class CategoryService {
         return toDTO(existing);
     }
 
-    /**
-     * FIX: Catch DataIntegrityViolationException when category has linked
-     * income/expense records, instead of letting it propagate as a 500.
-     */
     @Transactional
     public void deleteCategory(Long categoryId) {
         ProfileEntity profile = profileService.getCurrentProfile();
@@ -100,6 +99,8 @@ public class CategoryService {
 
         try {
             categoryRepository.delete(existing);
+            // Run the DELETE now, inside this try, instead of when the transaction commits.
+            categoryRepository.flush();
         } catch (DataIntegrityViolationException e) {
             throw new ValidationException("categoryId",
                     "Cannot delete category '" + existing.getName()

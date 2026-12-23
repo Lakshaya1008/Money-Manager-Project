@@ -19,6 +19,7 @@ import java.net.http.HttpResponse;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Calls the real application over HTTP, on a real PostgreSQL built by the Flyway migrations. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -143,6 +144,89 @@ class ApiTest {
         String token = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
 
         assertEquals(404, call("GET", "/activate?token=" + token, null, null).status());
+    }
+
+    long category(String token, String type, String name) throws Exception {
+        Reply reply = call("POST", "/categories", token, "{\"name\":\"" + name + "\",\"type\":\"" + type + "\"}");
+        assertEquals(201, reply.status(), String.valueOf(reply.body()));
+        return reply.body().get("id").asLong();
+    }
+
+    Reply expense(String token, long category, String amount, String date) throws Exception {
+        return call("POST", "/expenses", token, "{\"name\":\"Lunch\",\"amount\":" + amount + ",\"categoryId\":" + category
+                + (date == null ? "" : ",\"date\":\"" + date + "\"") + "}");
+    }
+
+    @Test
+    void aOneDayFilterIncludesTheWholeDayAndPages() throws Exception {
+        String token = user();
+        long category = category(token, "EXPENSE", "Snacks");
+        expense(token, category, "10", "2026-12-10T13:00:00");
+        expense(token, category, "20", "2026-12-10T23:30:00");
+        String day = "{\"type\":\"expense\",\"startDate\":\"2026-12-10\",\"endDate\":\"2026-12-10\"";
+
+        assertEquals(2, call("POST", "/filter", token, day + "}").body().size());
+        assertEquals(1, call("POST", "/filter", token, day + ",\"size\":1,\"page\":1}").body().size());
+    }
+
+    @Test
+    void anotherUserCannotTouchMyEntries() throws Exception {
+        String mine = user();
+        String theirs = user();
+        long id = expense(mine, category(mine, "EXPENSE", "Snacks"), "10", null).body().get("id").asLong();
+
+        assertEquals(403, call("PUT", "/expenses/" + id, theirs, "{\"name\":\"hacked\"}").status());
+        assertEquals(403, call("DELETE", "/expenses/" + id, theirs, null).status());
+        assertEquals(0, call("POST", "/filter", theirs, "{\"type\":\"expense\"}").body().size());
+    }
+
+    @Test
+    void deletingACategoryInUseSaysWhy() throws Exception {
+        String token = user();
+        long category = category(token, "EXPENSE", "Snacks");
+        expense(token, category, "10", null);
+
+        Reply reply = call("DELETE", "/categories/" + category, token, null);
+
+        assertEquals(400, reply.status());
+        assertTrue(reply.body().get("message").asString().contains("linked income or expense"));
+    }
+
+    @Test
+    void categoryNamesAreUniquePerTypeIgnoringCaseAndSpaces() throws Exception {
+        String token = user();
+        category(token, "EXPENSE", "Snacks");
+
+        assertEquals(409, call("POST", "/categories", token, "{\"name\":\" snacks \",\"type\":\"EXPENSE\"}").status());
+        category(token, "INCOME", "Snacks");
+    }
+
+    @Test
+    void anActivatedUserStartsWithCategories() throws Exception {
+        assertEquals(7, call("GET", "/categories", user(), null).body().size());
+    }
+
+    @Test
+    void amountsThatWouldBeStoredAsZeroAreRefused() throws Exception {
+        String token = user();
+        long category = category(token, "EXPENSE", "Snacks");
+
+        assertEquals(400, expense(token, category, "0.001", null).status());
+        assertEquals(201, expense(token, category, "0.01", null).status());
+    }
+
+    @Test
+    void dashboardGroupsSpendingByCategoryAndHealthChecksTheDatabase() throws Exception {
+        String token = user();
+        long category = category(token, "EXPENSE", "Snacks");
+        expense(token, category, "10", null);
+        expense(token, category, "15", null);
+
+        Reply dashboard = call("GET", "/dashboard", token, null);
+
+        assertEquals("Snacks", dashboard.body().get("expenseByCategory").get(0).get("name").asString());
+        assertEquals(25, dashboard.body().get("expenseByCategory").get(0).get("amount").asInt());
+        assertEquals("UP", call("GET", "/health", null, null).body().get("status").asString());
     }
 
     @Test

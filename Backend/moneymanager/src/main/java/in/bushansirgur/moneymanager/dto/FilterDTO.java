@@ -19,5 +19,7 @@ public class FilterDTO {
 
     private String keyword;
     private String sortField; //date, amount, name
+    private Integer page; // starts at 0
+    private Integer size; // default 100, at most 500
     private String sortOrder; //asc or desc
 }

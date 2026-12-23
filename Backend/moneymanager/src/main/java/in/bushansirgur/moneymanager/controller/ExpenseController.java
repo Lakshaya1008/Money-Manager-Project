@@ -1,5 +1,6 @@
 package in.bushansirgur.moneymanager.controller;
 
+import jakarta.validation.Valid;
 import in.bushansirgur.moneymanager.dto.ExpenseDTO;
 import in.bushansirgur.moneymanager.service.ExpenseService;
 import lombok.RequiredArgsConstructor;
@@ -17,7 +18,7 @@ public class ExpenseController {
     private final ExpenseService expenseService;
 
     @PostMapping
-    public ResponseEntity<ExpenseDTO> addExpense(@RequestBody ExpenseDTO dto) {
+    public ResponseEntity<ExpenseDTO> addExpense(@Valid @RequestBody ExpenseDTO dto) {
         return ResponseEntity.status(HttpStatus.CREATED).body(expenseService.addExpense(dto));
     }
 
@@ -30,7 +31,7 @@ public class ExpenseController {
     // Only fields provided in the request body are updated (partial update).
     // Returns the updated expense so the frontend can refresh the list without a full reload.
     @PutMapping("/{id}")
-    public ResponseEntity<ExpenseDTO> updateExpense(@PathVariable Long id, @RequestBody ExpenseDTO dto) {
+    public ResponseEntity<ExpenseDTO> updateExpense(@PathVariable Long id, @Valid @RequestBody ExpenseDTO dto) {
         return ResponseEntity.ok(expenseService.updateExpense(id, dto));
     }
 

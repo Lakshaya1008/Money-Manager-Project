@@ -1,5 +1,10 @@
 package in.bushansirgur.moneymanager.service;
 
+import in.bushansirgur.moneymanager.entity.CategoryEntity;
+import in.bushansirgur.moneymanager.entity.CategoryType;
+import in.bushansirgur.moneymanager.repository.CategoryRepository;
+import org.springframework.transaction.annotation.Transactional;
+import java.util.stream.Stream;
 import in.bushansirgur.moneymanager.dto.AuthDTO;
 import in.bushansirgur.moneymanager.dto.ProfileDTO;
 import in.bushansirgur.moneymanager.entity.ProfileEntity;
@@ -43,6 +48,7 @@ public class ProfileService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final RateLimiter rateLimiter;
+    private final CategoryRepository categoryRepository;
 
     private static final String DUMMY_HASH = "$2a$10$7EqJtq98hPqEX7fNZaFWoOa5gdJ9C9wYxhT6dmLY3o2dQv3qPbG6e";
 
@@ -159,6 +165,7 @@ public class ProfileService {
         return jwtUtil.generateToken(profile.getEmail(), profile.getTokenVersion());
     }
 
+    @Transactional
     public boolean activateProfile(String activationToken) {
         return profileRepository.findByActivationToken(activationToken)
                 .filter(profile -> profile.getActivationTokenExpiry() == null
@@ -168,6 +175,7 @@ public class ProfileService {
                     profile.setActivationToken(null);
                     profile.setActivationTokenExpiry(null);
                     profileRepository.save(profile);
+                    createDefaultCategories(profile);
                     return true;
                 })
                 .orElse(false);
@@ -238,6 +246,26 @@ public class ProfileService {
         response.put("createdAt", profile.getCreatedAt());
         response.put("updatedAt", profile.getUpdatedAt());
         return response;
+    }
+
+    private void createDefaultCategories(ProfileEntity profile) {
+        if (!categoryRepository.findByProfileId(profile.getId()).isEmpty()) {
+            return;
+        }
+        String icons = "https://cdn.jsdelivr.net/npm/emoji-datasource-apple/img/apple/64/";
+        record Default(CategoryType type, String name, String icon) {
+        }
+        categoryRepository.saveAll(Stream.of(
+                        new Default(CategoryType.INCOME, "Salary", "1f4bc"),
+                        new Default(CategoryType.INCOME, "Other", "1f4b0"),
+                        new Default(CategoryType.EXPENSE, "Food", "1f354"),
+                        new Default(CategoryType.EXPENSE, "Transport", "1f68c"),
+                        new Default(CategoryType.EXPENSE, "Bills", "1f9fe"),
+                        new Default(CategoryType.EXPENSE, "Shopping", "1f6d2"),
+                        new Default(CategoryType.EXPENSE, "Other", "1f4e6"))
+                .map(d -> CategoryEntity.builder().profile(profile).type(d.type()).name(d.name())
+                        .icon(icons + d.icon() + ".png").build())
+                .toList());
     }
 
     private static String requireEmail(String email) {

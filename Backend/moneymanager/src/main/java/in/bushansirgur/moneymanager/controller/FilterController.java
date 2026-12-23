@@ -1,5 +1,7 @@
 package in.bushansirgur.moneymanager.controller;
 
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import in.bushansirgur.moneymanager.dto.ExpenseDTO;
 import in.bushansirgur.moneymanager.dto.FilterDTO;
 import in.bushansirgur.moneymanager.dto.IncomeDTO;
@@ -14,8 +16,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 
 @RestController
@@ -35,14 +35,6 @@ public class FilterController {
 
         // Preparing the data or validation
         // Use start of current year as default instead of LocalDate.MIN (which PostgreSQL can't handle)
-        LocalDateTime startDate = filter.getStartDate() != null ? filter.getStartDate() : LocalDate.now().withMonth(1).withDayOfMonth(1).atStartOfDay();
-        LocalDateTime endDate = filter.getEndDate() != null ? filter.getEndDate() : LocalDateTime.now();
-
-        // Validate date range
-        if (startDate.isAfter(endDate)) {
-            throw new ValidationException("startDate", "Start date cannot be after end date");
-        }
-
         String keyword = filter.getKeyword() != null ? filter.getKeyword() : "";
         String sortField = filter.getSortField() != null ? filter.getSortField() : "date";
 
@@ -52,13 +44,16 @@ public class FilterController {
         }
 
         Sort.Direction direction = "desc".equalsIgnoreCase(filter.getSortOrder()) ? Sort.Direction.DESC : Sort.Direction.ASC;
-        Sort sort = Sort.by(direction, sortField);
+        // Sorting by id too keeps pages stable when two rows have the same value.
+        int page = filter.getPage() == null ? 0 : Math.max(filter.getPage(), 0);
+        int size = filter.getSize() == null ? 100 : Math.min(Math.max(filter.getSize(), 1), 500);
+        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, sortField, "id"));
 
         if ("income".equalsIgnoreCase(filter.getType())) {
-            List<IncomeDTO> incomes = incomeService.filterIncomes(startDate, endDate, keyword, sort);
+            List<IncomeDTO> incomes = incomeService.filterIncomes(filter.getStartDate(), filter.getEndDate(), keyword, pageable);
             return ResponseEntity.ok(incomes);
         } else if ("expense".equalsIgnoreCase(filter.getType())) {
-            List<ExpenseDTO> expenses = expenseService.filterExpenses(startDate, endDate, keyword, sort);
+            List<ExpenseDTO> expenses = expenseService.filterExpenses(filter.getStartDate(), filter.getEndDate(), keyword, pageable);
             return ResponseEntity.ok(expenses);
         } else {
             throw new ValidationException("type", "Invalid filter type '" + filter.getType() + "'. Valid values are: 'income' or 'expense'");
