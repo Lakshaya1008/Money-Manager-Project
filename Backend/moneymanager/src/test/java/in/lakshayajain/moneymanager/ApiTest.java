@@ -10,6 +10,7 @@ import org.mockito.ArgumentCaptor;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -31,6 +32,7 @@ import java.net.http.HttpResponse;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Calls the real application over HTTP, on a real PostgreSQL built by the Flyway migrations. */
@@ -277,12 +279,26 @@ class ApiTest {
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         verify(emailService, times(1)).sendEmailWithAttachment(any(), any(), body.capture(), any(), any());
         assertTrue(body.getValue().contains("&lt;b&gt;tea"));
+        assertTrue(body.getValue().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ")
+                .contains("Money in \u20B90 Money out \u20B95 Difference -\u20B95"));
 
         String link = body.getValue().substring(body.getValue().indexOf("unsubscribe?token=") + 18);
         String unsubscribe = link.substring(0, link.indexOf('"'));
         assertEquals(200, call("POST", "/unsubscribe", null, "{\"token\":\"" + unsubscribe + "\"}").status());
         assertEquals(400, call("POST", "/unsubscribe", null, "{\"token\":\"" + id + ".forged\"}").status());
         assertEquals(false, jdbc.queryForObject("SELECT emails_enabled FROM profile WHERE id = ?", Boolean.class, id));
+    }
+
+    @Test
+    void mailToAnUnprovenAddressDoesNotRepeatTheTypedName() throws Exception {
+        String email = newEmail();
+        assertEquals(201, call("POST", "/register", null, "{\"fullName\":\"visit evil.example\",\"email\":\""
+                + email + "\",\"password\":\"secret123\"}").status());
+        call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(emailService, times(2)).sendEmail(eq(email), any(), body.capture());
+        body.getAllValues().forEach(html -> assertFalse(html.contains("evil.example")));
     }
 
     @Test

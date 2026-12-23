@@ -1,5 +1,6 @@
 package in.lakshayajain.moneymanager.service;
 
+import in.lakshayajain.moneymanager.util.EmailLayout;
 import in.lakshayajain.moneymanager.config.TimeConfig;
 import in.lakshayajain.moneymanager.dto.ExpenseDTO;
 import in.lakshayajain.moneymanager.dto.IncomeDTO;
@@ -197,53 +198,70 @@ public class NotificationService {
 
     private void sendReminder(ProfileEntity profile) {
         emailService.sendEmail(profile.getEmail(), "Daily reminder: Log your income & expenses",
-                "<p>Hi " + HtmlUtils.htmlEscape(profile.getFullName()) + ",</p>"
-                        + "<p>Remember to log your income and expenses for today.</p>"
-                        + "<p><a href=\"" + frontendUrl + "\">Open Money Manager</a></p>"
-                        + footer(profile));
+                EmailLayout.page(profile.getFullName(), "Anything to write down today?",
+                        EmailLayout.paragraph("Add today's income and expenses while you still remember them.")
+                                + EmailLayout.button("Open Money Manager", frontendUrl),
+                        footer(profile)));
     }
 
     private void sendReport(ProfileEntity profile, LocalDate date, List<IncomeDTO> incomes,
                             List<ExpenseDTO> expenses) throws IOException {
         String label = date.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH));
-        StringBuilder body = new StringBuilder("<p>Hi ").append(HtmlUtils.htmlEscape(profile.getFullName()))
-                .append(",</p><p>Here is your summary for <strong>").append(label).append("</strong>.</p>");
-        table(body, "Income", incomes.stream()
+        BigDecimal in = incomes.stream().map(IncomeDTO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal out = expenses.stream().map(ExpenseDTO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        StringBuilder content = new StringBuilder(
+                "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
+                        + "style=\"background:#E3EDF6;margin:0 0 8px\">");
+        summary(content, "Money in", in, EmailLayout.GREEN);
+        summary(content, "Money out", out, EmailLayout.RED);
+        summary(content, "Difference", in.subtract(out), EmailLayout.BLUE);
+        content.append("</table>");
+        table(content, "Income", incomes.stream()
                 .map(i -> new Row(i.getName(), i.getCategoryName(), i.getAmount())).toList());
-        table(body, "Expenses", expenses.stream()
+        table(content, "Expenses", expenses.stream()
                 .map(e -> new Row(e.getName(), e.getCategoryName(), e.getAmount())).toList());
-        body.append("<p>The attached Excel file has every entry on one sheet.</p>").append(footer(profile));
+        content.append(EmailLayout.paragraph("The attached Excel file has every entry on one sheet."))
+                .append(EmailLayout.button("Open Money Manager", frontendUrl));
 
         ByteArrayOutputStream file = new ByteArrayOutputStream();
         excelService.writeFullReportToExcel(file, incomes, expenses);
-        emailService.sendEmailWithAttachment(profile.getEmail(), "Daily Report — " + label, body.toString(),
+        emailService.sendEmailWithAttachment(profile.getEmail(), "Daily Report — " + label,
+                EmailLayout.page(profile.getFullName(), "Your day, " + label, content.toString(), footer(profile)),
                 file.toByteArray(), "daily_report_" + date + ".xlsx");
     }
 
     private record Row(String name, String category, BigDecimal amount) {
     }
 
+    private void summary(StringBuilder body, String title, BigDecimal amount, String colour) {
+        // one total per row, so large amounts still fit on a phone
+        body.append("<tr><td style=\"padding:8px 12px;font-size:13px;color:#3A4250\">").append(title)
+                .append("</td><td style=\"padding:8px 12px;text-align:right\"><strong style=\"font-size:17px;color:").append(colour).append("\">")
+                .append(EmailLayout.rupees(amount)).append("</strong></td></tr>");
+    }
+
     private void table(StringBuilder body, String title, List<Row> rows) {
-        body.append("<h3>").append(title).append("</h3>");
+        body.append("<p style=\"margin:18px 0 6px;font-weight:600;color:").append(EmailLayout.BLUE).append("\">")
+                .append(title).append("</p>");
         if (rows.isEmpty()) {
-            body.append("<p>Nothing recorded.</p>");
+            body.append(EmailLayout.paragraph("Nothing recorded."));
             return;
         }
-        String cell = "<td style=\"border:1px solid #ddd;padding:8px\">";
-        body.append("<table style=\"border-collapse:collapse;width:100%\">");
-        BigDecimal total = BigDecimal.ZERO;
+        String cell = "<td style=\"border-bottom:1px solid #C9D8E6;padding:8px 4px";
+        body.append("<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;margin:0 0 14px\">");
         for (Row row : rows) {
-            body.append("<tr>").append(cell).append(HtmlUtils.htmlEscape(row.name()))
-                    .append("</td>").append(cell).append(HtmlUtils.htmlEscape(row.category()))
-                    .append("</td>").append(cell).append("&#8377;").append(row.amount()).append("</td></tr>");
-            total = total.add(row.amount());
+            body.append("<tr>").append(cell).append("\">").append(HtmlUtils.htmlEscape(row.name()))
+                    .append("<br><span style=\"font-size:12px;color:#5A6474\">")
+                    .append(HtmlUtils.htmlEscape(row.category())).append("</span></td>")
+                    .append(cell).append(";text-align:right;white-space:nowrap\">")
+                    .append(EmailLayout.rupees(row.amount())).append("</td></tr>");
         }
-        body.append("<tr><td colspan=\"2\" style=\"padding:8px;text-align:right\"><strong>Total</strong></td>")
-                .append(cell).append("<strong>&#8377;").append(total).append("</strong></td></tr></table>");
+        body.append("</table>");
     }
 
     private String footer(ProfileEntity profile) {
-        return "<p style=\"color:#6b7280;font-size:12px\"><a href=\"" + frontendUrl + "/unsubscribe?token="
-                + unsubscribeTokens.create(profile.getId()) + "\">Stop these emails</a></p>";
+        return "You get these because reminders are on in your profile. <a href=\"" + frontendUrl + "/unsubscribe?token="
+                + unsubscribeTokens.create(profile.getId()) + "\" style=\"color:#1D4E89\">Stop these emails</a>";
     }
 }

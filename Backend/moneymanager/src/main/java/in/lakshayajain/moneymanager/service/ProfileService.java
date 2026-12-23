@@ -1,5 +1,6 @@
 package in.lakshayajain.moneymanager.service;
 
+import in.lakshayajain.moneymanager.util.EmailLayout;
 import in.lakshayajain.moneymanager.util.UnsubscribeTokens;
 import in.lakshayajain.moneymanager.entity.CategoryEntity;
 import in.lakshayajain.moneymanager.entity.CategoryType;
@@ -93,7 +94,11 @@ public class ProfileService {
         String link = activationURL + "/activate?token=" + profile.getActivationToken();
         try {
             emailService.sendEmail(profile.getEmail(), "Activate your Money Manager account",
-                    "<p>Activate your account within 24 hours:</p><p><a href=\"" + link + "\">Activate my account</a></p>");
+                    // no name: whoever signed up chose it, and the address is not proven to be theirs yet
+                    EmailLayout.page(null, "Activate your account",
+                            EmailLayout.paragraph("One step left. This link works for 24 hours.")
+                                    + EmailLayout.button("Activate my account", link),
+                            "If you did not sign up for Money Manager, ignore this email."));
         } catch (Exception emailEx) {
             log.warn("Failed to send activation email to profile {}: {}", profile.getId(), emailEx.getMessage());
         }
@@ -115,8 +120,10 @@ public class ProfileService {
             String link = activationURL + "/reset-password?token=" + token;
             try {
                 emailService.sendEmail(normalizedEmail, "Reset your Money Manager password",
-                        "<p>This link works for 1 hour:</p><p><a href=\"" + link + "\">Reset my password</a></p>"
-                                + "<p>If you did not ask for this, ignore this email.</p>");
+                        EmailLayout.page(Boolean.TRUE.equals(profile.getIsActive()) ? profile.getFullName() : null, "Reset your password",
+                                EmailLayout.paragraph("This link works for 1 hour, and only the newest one works.")
+                                        + EmailLayout.button("Reset my password", link),
+                                "If you did not ask for this, ignore this email. Your password stays the same."));
             } catch (Exception e) {
                 log.warn("Failed to send reset email to profile {}: {}", profile.getId(), e.getMessage());
             }

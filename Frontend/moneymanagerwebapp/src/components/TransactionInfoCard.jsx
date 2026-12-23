@@ -1,4 +1,4 @@
-import { Pencil, Trash2, TrendingDown, TrendingUp, UtensilsCrossed } from "lucide-react";
+import { Pencil, Receipt, Trash2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { addThousandsSeparator } from "../util/util.js";
 
 // FIXED: delete button was opacity-0 group-hover:opacity-100 — permanently invisible on touch screens.
@@ -18,7 +18,9 @@ const TransactionInfoCard = ({ icon, title, date, amount, type, hideDeleteBtn, o
                         <span className="text-2xl">{icon}</span>
                     )
                 ) : (
-                    <UtensilsCrossed className="text-purple-800" />
+                    type === "income"
+                        ? <Wallet className="text-purple-800" />
+                        : <Receipt className="text-purple-800" />
                 )}
             </div>
 
