@@ -61,34 +61,6 @@ public class ExpenseService {
         return toDTO(newExpense);
     }
 
-    // ── EXCEL BUG ROOT CAUSE FIX ─────────────────────────────────────────────
-    //
-    // WITHOUT @Transactional the Hibernate session lifecycle is:
-    //
-    //   profileService.getCurrentProfile()  → session opens, ProfileEntity loaded, SESSION CLOSES
-    //   expenseRepository.findBy...()        → new session opens, ExpenseEntity list fetched
-    //                                          LEFT JOIN FETCH loads categories inline ← good
-    //                                          SESSION CLOSES
-    //   list.stream().map(this::toDTO)       → NO SESSION
-    //     entity.getCategory().getId()       → LAZY proxy init attempted outside session
-    //     entity.getCategory().getName()     → LazyInitializationException (or silent null)
-    //
-    // The toDTO() call accesses category.id and category.name through LAZY proxies.
-    // Even though the JPQL uses LEFT JOIN FETCH, Hibernate 6 with open-in-view=false
-    // closes the session before toDTO() runs. The proxy is initialised (data is there)
-    // but the session is gone, so any further proxy access in the same call can fail.
-    //
-    // @Transactional keeps ONE session open for the entire method duration:
-    //   - ProfileEntity lookup
-    //   - Repository query (JOIN FETCH loads categories)
-    //   - toDTO() mapping (proxies are still within the open session)
-    //   - Session closes AFTER the method returns fully-mapped DTOs
-    //
-    // This is also why filterIncomes() works (IncomeEntity was already LAZY and
-    // its query patterns didn't trigger the same proxy timing issue) while
-    // filterExpenses() silently returned an empty or truncated list.
-    // ─────────────────────────────────────────────────────────────────────────
-
     @Transactional(readOnly = true)
     public List<ExpenseDTO> getCurrentMonthExpensesForCurrentUser() {
         ProfileEntity profile = profileService.getCurrentProfile();

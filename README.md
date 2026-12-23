@@ -82,7 +82,7 @@ Money Manager is a comprehensive personal finance management system. Users can r
 - Edit and delete categories
 
 ### 🔍 Transaction Filtering
-- Filter by type, category, and date range
+- Filter by type, name and date range
 - Keyword search across transaction notes
 
 ### 👤 Profile Management
