@@ -8,7 +8,7 @@
         <version>4.2.1</version>
         <relativePath/>
     </parent>
-    <groupId>in.bushansirgur</groupId>
+    <groupId>in.lakshayajain</groupId>
     <artifactId>moneymanager</artifactId>
     <version>1.0.0</version>
     <name>moneymanager</name>

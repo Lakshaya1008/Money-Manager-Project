@@ -187,7 +187,7 @@ Money-Manager-Project/
 │
 └── Backend/
     └── moneymanager/             # Spring Boot application
-        ├── src/main/java/in/bushansirgur/moneymanager/
+        ├── src/main/java/in/lakshayajain/moneymanager/
         │   ├── config/           # Security, CORS, exception handler
         │   ├── controller/       # REST endpoints
         │   ├── service/          # Business logic

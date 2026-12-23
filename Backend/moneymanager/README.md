@@ -464,7 +464,7 @@ docker logs -f money-manager
 moneymanager/
 ├── src/
 │   ├── main/
-│   │   ├── java/in/bushansirgur/moneymanager/
+│   │   ├── java/in/lakshayajain/moneymanager/
 │   │   │   ├── MoneymanagerApplication.java    # Entry point
 │   │   │   ├── config/
 │   │   │   │   ├── SecurityConfig.java         # CORS, JWT filter chain
