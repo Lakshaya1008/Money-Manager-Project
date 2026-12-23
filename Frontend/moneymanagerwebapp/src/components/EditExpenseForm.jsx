@@ -108,7 +108,7 @@ const EditExpenseForm = ({ expense, onSave, categories = [] }) => {
                 <input
                     type="date"
                     id="editExpenseDate"
-                    max={todayInputValue()}
+                    max={[todayInputValue(), expense.date?.split("T")[0] || ""].sort().pop()}
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent"

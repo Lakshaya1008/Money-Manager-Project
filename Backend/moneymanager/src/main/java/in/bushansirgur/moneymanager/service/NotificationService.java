@@ -26,6 +26,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -120,12 +121,15 @@ public class NotificationService {
         // Reports: read each day's entries for everyone at once, not once per user.
         Map<LocalDate, List<Long>> reportIds = jobs.stream().filter(j -> j.kind().equals(REPORT))
                 .collect(Collectors.groupingBy(Job::date, Collectors.mapping(Job::profileId, Collectors.toList())));
-        Map<LocalDate, Map<Long, List<IncomeDTO>>> incomes = reportIds.entrySet().stream()
-                .collect(Collectors.toMap(Map.Entry::getKey,
-                        e -> incomeService.getIncomesByProfile(e.getValue(), DateRange.day(e.getKey()))));
-        Map<LocalDate, Map<Long, List<ExpenseDTO>>> expenses = reportIds.entrySet().stream()
-                .collect(Collectors.toMap(Map.Entry::getKey,
-                        e -> expenseService.getExpensesByProfile(e.getValue(), DateRange.day(e.getKey()))));
+        Map<LocalDate, Entries> loaded = new HashMap<>();
+        reportIds.forEach((date, ids) -> {
+            try {
+                loaded.put(date, load(ids, date));
+            } catch (Exception e) {
+                // One user's unreadable entry must not stop everyone: load them one by one below.
+                log.warn("Could not load the entries for {} together: {}", date, e.getMessage());
+            }
+        });
 
         for (Job job : jobs) {
             ProfileEntity profile = profiles.get(job.profileId());
@@ -134,12 +138,18 @@ public class NotificationService {
                 finish(job, "SKIPPED");
                 continue;
             }
+            if (!claim(job)) {
+                continue;
+            }
             try {
                 if (job.kind().equals(REMINDER)) {
                     sendReminder(profile);
                 } else {
-                    List<IncomeDTO> in = incomes.get(job.date()).getOrDefault(profile.getId(), List.of());
-                    List<ExpenseDTO> out = expenses.get(job.date()).getOrDefault(profile.getId(), List.of());
+                    Entries entries = loaded.containsKey(job.date())
+                            ? loaded.get(job.date())
+                            : load(List.of(profile.getId()), job.date());
+                    List<IncomeDTO> in = entries.incomes().getOrDefault(profile.getId(), List.of());
+                    List<ExpenseDTO> out = entries.expenses().getOrDefault(profile.getId(), List.of());
                     if (in.isEmpty() && out.isEmpty()) {
                         finish(job, "SKIPPED");
                         continue;
@@ -151,6 +161,26 @@ public class NotificationService {
                 retryLater(job, e);
             }
         }
+    }
+
+    private Entries load(List<Long> profileIds, LocalDate date) {
+        return new Entries(incomeService.getIncomesByProfile(profileIds, DateRange.day(date)),
+                expenseService.getExpensesByProfile(profileIds, DateRange.day(date)));
+    }
+
+    private record Entries(Map<Long, List<IncomeDTO>> incomes, Map<Long, List<ExpenseDTO>> expenses) {
+    }
+
+    /**
+     * Takes the job just before sending, so a second copy of the app cannot send it too.
+     * If this copy dies mid-send, the job becomes due again after 15 minutes.
+     */
+    private boolean claim(Job job) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        return jdbc.update("""
+                UPDATE email_jobs SET next_attempt_at = ?
+                WHERE id = ? AND status = 'PENDING' AND next_attempt_at <= ?""",
+                now.plusMinutes(15), job.id(), now) == 1;
     }
 
     private void finish(Job job, String status) {

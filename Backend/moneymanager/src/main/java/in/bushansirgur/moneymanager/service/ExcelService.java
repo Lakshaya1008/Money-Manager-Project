@@ -22,6 +22,9 @@ import java.util.stream.IntStream;
 @Service
 public class ExcelService {
 
+    // In 1/256ths of a character: wide enough for "03 Apr 2026", which would otherwise show as ########.
+    private static final int DATE_WIDTH = 14 * 256;
+
     // e.g. "03 Apr 2026"
     private static void setDate(Cell cell, LocalDateTime date, CellStyle style) {
         if (date == null) {
@@ -44,6 +47,7 @@ public class ExcelService {
             Sheet sheet = workbook.createSheet("Incomes");
             CellStyle dateStyle = dateStyle(workbook);
             buildHeaderRow(sheet, "S.No", "Name", "Category", "Amount", "Date");
+            sheet.setColumnWidth(4, DATE_WIDTH);
             IntStream.range(0, incomes.size()).forEach(i -> {
                 IncomeDTO income = incomes.get(i);
                 Row row = sheet.createRow(i + 1);
@@ -65,6 +69,7 @@ public class ExcelService {
             Sheet sheet = workbook.createSheet("Expenses");
             CellStyle dateStyle = dateStyle(workbook);
             buildHeaderRow(sheet, "S.No", "Name", "Category", "Amount", "Date");
+            sheet.setColumnWidth(4, DATE_WIDTH);
             IntStream.range(0, expenses.size()).forEach(i -> {
                 ExpenseDTO expense = expenses.get(i);
                 Row row = sheet.createRow(i + 1);
@@ -116,6 +121,7 @@ public class ExcelService {
             Sheet sheet = workbook.createSheet("All Transactions");
             CellStyle dateStyle = dateStyle(workbook);
             buildHeaderRow(sheet, "S.No", "Type", "Name", "Category", "Amount", "Date");
+            sheet.setColumnWidth(5, DATE_WIDTH);
 
             for (int i = 0; i < rows.size(); i++) {
                 TransactionRow tx = rows.get(i);

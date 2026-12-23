@@ -1,3 +1,4 @@
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import {lazy, Suspense} from "react";
 import {BrowserRouter, Navigate, Route, Routes} from "react-router";
 import {useAppContext} from "./context/AppContext.jsx";
@@ -45,6 +46,7 @@ const App = () => {
                     style: {fontSize: "14px"},
                 }}
             />
+            <ErrorBoundary>
             <Suspense fallback={<div className="p-10 text-center text-gray-400">Loading…</div>}>
             <Routes>
                 {/* Root — smart redirect */}
@@ -131,6 +133,7 @@ const App = () => {
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
             </Suspense>
+            </ErrorBoundary>
         </BrowserRouter>
     );
 };

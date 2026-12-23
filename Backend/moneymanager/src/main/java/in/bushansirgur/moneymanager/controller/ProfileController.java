@@ -1,5 +1,6 @@
 package in.bushansirgur.moneymanager.controller;
 
+import in.bushansirgur.moneymanager.security.ClientIp;
 import in.bushansirgur.moneymanager.dto.AuthDTO;
 import in.bushansirgur.moneymanager.dto.ProfileDTO;
 import in.bushansirgur.moneymanager.exception.ResourceNotFoundException;
@@ -21,6 +22,7 @@ import java.util.Map;
 public class ProfileController {
 
     private final ProfileService profileService;
+    private final ClientIp clientIp;
 
     @PostMapping("/register")
     public ResponseEntity<ProfileDTO> registerProfile(@Valid @RequestBody RegisterRequest request) {
@@ -43,7 +45,7 @@ public class ProfileController {
 
     @PostMapping("/login")
     public ResponseEntity<Map<String, Object>> login(@RequestBody AuthDTO authDTO, HttpServletRequest request) {
-        return ResponseEntity.ok(profileService.authenticateAndGenerateToken(authDTO, request.getRemoteAddr()));
+        return ResponseEntity.ok(profileService.authenticateAndGenerateToken(authDTO, clientIp.of(request)));
     }
 
     @GetMapping("/profile")
@@ -74,7 +76,7 @@ public class ProfileController {
     @PostMapping("/forgot-password")
     public ResponseEntity<Map<String, Object>> forgotPassword(@RequestBody Map<String, String> body,
                                                              HttpServletRequest request) {
-        profileService.forgotPassword(body.get("email"), request.getRemoteAddr());
+        profileService.forgotPassword(body.get("email"), clientIp.of(request));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());
         response.put("message", "If an account with that email exists, a reset link has been sent.");
@@ -84,7 +86,7 @@ public class ProfileController {
     @PostMapping("/resend-activation")
     public ResponseEntity<Map<String, Object>> resendActivation(@RequestBody Map<String, String> body,
                                                                 HttpServletRequest request) {
-        profileService.resendActivation(body.get("email"), request.getRemoteAddr());
+        profileService.resendActivation(body.get("email"), clientIp.of(request));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());
         response.put("message", "If that account is waiting for activation, a new link has been sent.");

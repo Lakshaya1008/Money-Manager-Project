@@ -12,6 +12,26 @@ WHERE activation_token IS NOT NULL AND activation_token_expiry IS NULL;
 UPDATE profile SET reset_password_token = NULL, reset_password_token_expiry = NULL
 WHERE reset_password_token IS NOT NULL;
 
+-- Databases created before February 2026 kept only the day; Hibernate never changes a column's type.
+DO $$
+DECLARE t text;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['tbl_incomes', 'tbl_expenses'] LOOP
+        IF EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = current_schema() AND table_name = t
+                     AND column_name = 'date' AND data_type = 'date') THEN
+            EXECUTE format('ALTER TABLE %I ALTER COLUMN date TYPE TIMESTAMP(6) USING date::timestamp', t);
+        END IF;
+    END LOOP;
+END $$;
+
+-- Old categories were saved as typed ("income"). Anything unreadable is decided by how it is used.
+UPDATE tbl_categories SET type = upper(btrim(type)) WHERE type IS DISTINCT FROM upper(btrim(type));
+UPDATE tbl_categories c SET type = CASE
+        WHEN EXISTS (SELECT 1 FROM tbl_incomes i WHERE i.category_id = c.id) THEN 'INCOME'
+        ELSE 'EXPENSE' END
+WHERE c.type IS NULL OR c.type NOT IN ('INCOME', 'EXPENSE');
+
 CREATE INDEX IF NOT EXISTS idx_incomes_profile_date ON tbl_incomes (profile_id, date);
 CREATE INDEX IF NOT EXISTS idx_expenses_profile_date ON tbl_expenses (profile_id, date);
 CREATE INDEX IF NOT EXISTS idx_incomes_category ON tbl_incomes (category_id);

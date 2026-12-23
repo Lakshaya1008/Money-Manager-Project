@@ -1,6 +1,10 @@
 package in.bushansirgur.moneymanager;
 
+import in.bushansirgur.moneymanager.dto.AuthDTO;
+import in.bushansirgur.moneymanager.exception.BaseException;
 import in.bushansirgur.moneymanager.service.EmailService;
+import in.bushansirgur.moneymanager.service.ProfileService;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import in.bushansirgur.moneymanager.service.NotificationService;
 import org.mockito.ArgumentCaptor;
 import java.time.LocalDate;
@@ -45,6 +49,8 @@ class ApiTest {
 
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired
+    ProfileService profiles;
     @MockitoBean
     EmailService emailService;
     @LocalServerPort
@@ -131,6 +137,18 @@ class ApiTest {
             assertEquals(401, login(email, "nope").status());
         }
         assertEquals(429, login(email, "nope").status());
+    }
+
+    @Test
+    void blockedAttemptsFromOneAddressDoNotLockTheAccount() throws Exception {
+        String email = newEmail();
+        AuthDTO wrong = AuthDTO.builder().email(email).password("nope").build();
+        for (int i = 0; i < 25; i++) {
+            assertThrows(BaseException.class, () -> profiles.authenticateAndGenerateToken(wrong, "203.0.113.1"));
+        }
+        BaseException other = assertThrows(BaseException.class,
+                () -> profiles.authenticateAndGenerateToken(wrong, "198.51.100.2"));
+        assertEquals(401, other.getStatus().value());
     }
 
     @Test
@@ -290,5 +308,35 @@ class ApiTest {
     void unreadableRequestsAreTheCallersFault() throws Exception {
         assertEquals(400, call("POST", "/register", null, "{not json").status());
         assertEquals(400, call("POST", "/register", null, "{}").status());
+    }
+
+    @Test
+    void oneUsersBadDataDoesNotStopOtherUsersReports() throws Exception {
+        String broken = user();
+        String fine = user();
+        for (String token : new String[]{broken, fine}) {
+            long category = call("GET", "/categories/EXPENSE", token, null).body().get(0).get("id").asLong();
+            assertEquals(201, call("POST", "/expenses", token,
+                    "{\"name\":\"Tea\",\"amount\":10,\"categoryId\":" + category + "}").status());
+        }
+        String brokenEmail = call("GET", "/profile", broken, null).body().get("email").asString();
+        String fineEmail = call("GET", "/profile", fine, null).body().get("email").asString();
+        jdbc.execute("ALTER TABLE tbl_categories DROP CONSTRAINT chk_category_type");
+        jdbc.update("UPDATE tbl_categories SET type = 'broken' WHERE id IN "
+                + "(SELECT e.category_id FROM tbl_expenses e JOIN profile p ON p.id = e.profile_id WHERE p.email = ?)",
+                brokenEmail);
+        jdbc.update("DELETE FROM email_jobs");
+        jdbc.update("INSERT INTO email_jobs (profile_id, kind, report_date, next_attempt_at) "
+                + "SELECT id, 'REPORT', ?, ? FROM profile WHERE email IN (?, ?)",
+                LocalDate.now(ZoneId.of("Asia/Kolkata")), java.time.LocalDateTime.of(2000, 1, 1, 0, 0),
+                brokenEmail, fineEmail);
+
+        notifications.sendQueuedEmails();
+
+        assertEquals("SENT", jdbc.queryForObject("SELECT status FROM email_jobs j JOIN profile p "
+                + "ON p.id = j.profile_id WHERE p.email = ?", String.class, fineEmail));
+        assertEquals(1, jdbc.queryForObject("SELECT attempts FROM email_jobs j JOIN profile p "
+                + "ON p.id = j.profile_id WHERE p.email = ?", Integer.class, brokenEmail));
+        jdbc.update("UPDATE tbl_categories SET type = 'EXPENSE' WHERE type = 'broken'");
     }
 }

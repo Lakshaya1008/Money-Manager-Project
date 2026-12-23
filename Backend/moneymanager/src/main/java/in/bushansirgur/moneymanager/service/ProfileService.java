@@ -232,8 +232,9 @@ public class ProfileService {
             throw new ValidationException("password", "Password is required");
         }
         String attemptKey = "login:" + email + "|" + ip;
-        if (!rateLimiter.tryAcquire("login-ip:" + ip, 50) || !rateLimiter.tryAcquire("login-email:" + email, 20)
-                || !rateLimiter.tryAcquire(attemptKey, 5)) {
+        // Order matters: attempts already blocked for this address must not count against the account.
+        if (!rateLimiter.tryAcquire("login-ip:" + ip, 50) || !rateLimiter.tryAcquire(attemptKey, 5)
+                || !rateLimiter.tryAcquire("login-email:" + email, 20)) {
             throw tooManyRequests();
         }
         ProfileEntity profile = profileRepository.findByEmail(email).orElse(null);
