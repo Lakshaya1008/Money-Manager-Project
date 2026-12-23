@@ -11,6 +11,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -66,7 +67,8 @@ public class JwtRequestFilter extends OncePerRequestFilter {
 
             if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                 UserDetails userDetails = this.userDetailsService.loadUserByUsername(email);
-                if (jwtUtil.validateToken(jwt, userDetails)) {
+                if (jwtUtil.validateToken(jwt, userDetails) && userDetails instanceof AppUser user
+                        && Objects.equals(jwtUtil.extractVersion(jwt), user.getProfile().getTokenVersion())) {
                     UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                             userDetails, null, userDetails.getAuthorities()
                     );
@@ -105,7 +107,8 @@ public class JwtRequestFilter extends OncePerRequestFilter {
                 path.equals("/register") ||
                 path.startsWith("/activate") ||
                 path.equals("/login") ||
-                path.equals("/forgot-password") ||   // ← NEW
+                path.equals("/forgot-password") ||
+                path.equals("/resend-activation") ||   // ← NEW
                 path.equals("/reset-password");       // ← NEW
     }
 

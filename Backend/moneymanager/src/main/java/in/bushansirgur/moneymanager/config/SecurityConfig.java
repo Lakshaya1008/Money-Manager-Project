@@ -50,6 +50,7 @@ public class SecurityConfig {
                                 "/activate",
                                 "/login",
                                 "/forgot-password",
+                                "/resend-activation",
                                 "/reset-password"
                         ).permitAll()
                         .anyRequest().authenticated())

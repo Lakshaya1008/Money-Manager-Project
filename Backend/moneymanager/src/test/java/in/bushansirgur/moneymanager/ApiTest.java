@@ -1,16 +1,29 @@
 package in.bushansirgur.moneymanager;
 
+import in.bushansirgur.moneymanager.service.EmailService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** Starts the real application on a real PostgreSQL, so migrations and entity mappings are checked together. */
-@SpringBootTest(properties = {"jwt.secret=test-secret-that-is-long-enough-for-hs256-signing", "spring.jpa.hibernate.ddl-auto=validate"})
+/** Calls the real application over HTTP, on a real PostgreSQL built by the Flyway migrations. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "jwt.secret=test-secret-that-is-long-enough-for-hs256-signing",
+        "spring.jpa.hibernate.ddl-auto=validate"})
 class ApiTest {
 
     @ServiceConnection
@@ -22,6 +35,50 @@ class ApiTest {
 
     @Autowired
     JdbcTemplate jdbc;
+    @MockitoBean
+    EmailService emailService;
+    @LocalServerPort
+    int port;
+
+    private final HttpClient client = HttpClient.newHttpClient();
+    private final ObjectMapper json = new ObjectMapper();
+
+    record Reply(int status, JsonNode body) {
+    }
+
+    Reply call(String method, String path, String token, String body) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0" + path))
+                .header("Content-Type", "application/json")
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        HttpResponse<String> response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        boolean isJson = response.headers().firstValue("content-type").orElse("").contains("json");
+        return new Reply(response.statusCode(), isJson ? json.readTree(response.body()) : null);
+    }
+
+    static String newEmail() {
+        return "u" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
+    }
+
+    Reply register(String email, String extra) throws Exception {
+        return call("POST", "/register", null,
+                "{\"fullName\":\"Test\",\"email\":\"" + email + "\",\"password\":\"secret123\"" + extra + "}");
+    }
+
+    Reply login(String email, String password) throws Exception {
+        return call("POST", "/login", null, "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}");
+    }
+
+    /** Registers, activates and signs in; returns the token. */
+    String user() throws Exception {
+        String email = newEmail();
+        assertEquals(201, register(email, "").status());
+        String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
+        assertEquals(200, call("GET", "/activate?token=" + activation, null, null).status());
+        return login(email, "secret123").body().get("token").asString();
+    }
 
     @Test
     void migrationsMatchTheEntitiesAndAddTheIndexes() {
@@ -30,5 +87,67 @@ class ApiTest {
                 'idx_incomes_category', 'idx_expenses_category', 'idx_categories_profile_type', 'uq_category_name')""",
                 Integer.class);
         assertEquals(6, indexes);
+    }
+
+    @Test
+    void signingUpWithAnExistingIdCannotTouchThatAccount() throws Exception {
+        String victim = newEmail();
+        long id = register(victim, "").body().get("id").asLong();
+
+        Reply attacker = register(newEmail(), ",\"id\":" + id);
+
+        assertEquals(201, attacker.status());
+        assertEquals(victim, jdbc.queryForObject("SELECT email FROM profile WHERE id = ?", String.class, id));
+    }
+
+    @Test
+    void loginDoesNotSayWhetherAnEmailExists() throws Exception {
+        String email = newEmail();
+        register(email, "");
+
+        Reply unknown = login(newEmail(), "secret123");
+        Reply wrongPassword = login(email, "wrong-password");
+
+        assertEquals(401, unknown.status());
+        assertEquals(401, wrongPassword.status());
+        assertEquals(unknown.body().get("message"), wrongPassword.body().get("message"));
+        assertEquals(403, login(email, "secret123").status(), "right password, not yet activated");
+    }
+
+    @Test
+    void repeatedWrongPasswordsAreBlocked() throws Exception {
+        String email = newEmail();
+        for (int attempt = 0; attempt < 5; attempt++) {
+            assertEquals(401, login(email, "nope").status());
+        }
+        assertEquals(429, login(email, "nope").status());
+    }
+
+    @Test
+    void changingThePasswordSignsOutOlderTokens() throws Exception {
+        String oldToken = user();
+
+        Reply changed = call("PUT", "/profile/change-password", oldToken,
+                "{\"oldPassword\":\"secret123\",\"newPassword\":\"different123\"}");
+
+        assertEquals(200, changed.status());
+        assertEquals(401, call("GET", "/profile", oldToken, null).status());
+        assertEquals(200, call("GET", "/profile", changed.body().get("token").asString(), null).status());
+    }
+
+    @Test
+    void anExpiredActivationLinkIsRefused() throws Exception {
+        String email = newEmail();
+        register(email, "");
+        jdbc.update("UPDATE profile SET activation_token_expiry = LOCALTIMESTAMP - INTERVAL '1 day' WHERE email = ?", email);
+        String token = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
+
+        assertEquals(404, call("GET", "/activate?token=" + token, null, null).status());
+    }
+
+    @Test
+    void unreadableRequestsAreTheCallersFault() throws Exception {
+        assertEquals(400, call("POST", "/register", null, "{not json").status());
+        assertEquals(400, call("POST", "/register", null, "{}").status());
     }
 }

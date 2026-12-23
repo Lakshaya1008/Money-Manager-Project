@@ -4,6 +4,9 @@ import in.bushansirgur.moneymanager.dto.AuthDTO;
 import in.bushansirgur.moneymanager.dto.ProfileDTO;
 import in.bushansirgur.moneymanager.exception.ResourceNotFoundException;
 import in.bushansirgur.moneymanager.service.ProfileService;
+import in.bushansirgur.moneymanager.dto.RegisterRequest;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,8 +23,8 @@ public class ProfileController {
     private final ProfileService profileService;
 
     @PostMapping("/register")
-    public ResponseEntity<ProfileDTO> registerProfile(@RequestBody ProfileDTO profileDTO) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(profileService.registerProfile(profileDTO));
+    public ResponseEntity<ProfileDTO> registerProfile(@Valid @RequestBody RegisterRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(profileService.registerProfile(request));
     }
 
     @GetMapping("/activate")
@@ -39,8 +42,8 @@ public class ProfileController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@RequestBody AuthDTO authDTO) {
-        return ResponseEntity.ok(profileService.authenticateAndGenerateToken(authDTO));
+    public ResponseEntity<Map<String, Object>> login(@RequestBody AuthDTO authDTO, HttpServletRequest request) {
+        return ResponseEntity.ok(profileService.authenticateAndGenerateToken(authDTO, request.getRemoteAddr()));
     }
 
     @GetMapping("/profile")
@@ -60,19 +63,31 @@ public class ProfileController {
 
     @PutMapping("/profile/change-password")
     public ResponseEntity<Map<String, Object>> changePassword(@RequestBody Map<String, String> body) {
-        profileService.changePassword(body.get("oldPassword"), body.get("newPassword"));
+        String token = profileService.changePassword(body.get("oldPassword"), body.get("newPassword"));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());
         response.put("message", "Password changed successfully");
+        response.put("token", token);
         return ResponseEntity.ok(response);
     }
 
     @PostMapping("/forgot-password")
-    public ResponseEntity<Map<String, Object>> forgotPassword(@RequestBody Map<String, String> body) {
-        profileService.forgotPassword(body.get("email"));
+    public ResponseEntity<Map<String, Object>> forgotPassword(@RequestBody Map<String, String> body,
+                                                             HttpServletRequest request) {
+        profileService.forgotPassword(body.get("email"), request.getRemoteAddr());
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());
         response.put("message", "If an account with that email exists, a reset link has been sent.");
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/resend-activation")
+    public ResponseEntity<Map<String, Object>> resendActivation(@RequestBody Map<String, String> body,
+                                                                HttpServletRequest request) {
+        profileService.resendActivation(body.get("email"), request.getRemoteAddr());
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("timestamp", LocalDateTime.now().toString());
+        response.put("message", "If that account is waiting for activation, a new link has been sent.");
         return ResponseEntity.ok(response);
     }
 

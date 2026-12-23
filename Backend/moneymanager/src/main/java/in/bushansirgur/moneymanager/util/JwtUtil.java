@@ -23,10 +23,14 @@ public class JwtUtil {
     private int expirationHours;
 
     private SecretKey getSigningKey() {
-        byte[] keyBytes;
+        byte[] keyBytes = null;
         try {
             keyBytes = Base64.getDecoder().decode(secret);
         } catch (IllegalArgumentException e) {
+            // not Base64
+        }
+        // A plain 32 character secret also decodes as Base64, into 24 bytes, which is too short for HS256.
+        if (keyBytes == null || keyBytes.length < 32) {
             keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         }
         return Keys.hmacShaKeyFor(keyBytes);
@@ -62,10 +66,15 @@ public class JwtUtil {
         return (username.equals(userDetails.getUsername()) && !isTokenExpired(token));
     }
 
-    public String generateToken(String email) {
+    public Integer extractVersion(String token) {
+        return extractClaim(token, claims -> claims.get("ver", Integer.class));
+    }
+
+    public String generateToken(String email, int version) {
         long expirationMillis = (long) expirationHours * 60 * 60 * 1000;
         return Jwts.builder()
                 .subject(email)
+                .claim("ver", version)
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + expirationMillis))
                 .signWith(getSigningKey(), Jwts.SIG.HS256)
