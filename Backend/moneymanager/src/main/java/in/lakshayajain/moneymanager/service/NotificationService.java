@@ -212,11 +212,11 @@ public class NotificationService {
 
         StringBuilder content = new StringBuilder(
                 "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
-                        + "style=\"background:#E3EDF6;margin:0 0 8px\"><tr>");
+                        + "style=\"background:#E3EDF6;margin:0 0 8px\">");
         summary(content, "Money in", in, EmailLayout.GREEN);
         summary(content, "Money out", out, EmailLayout.RED);
         summary(content, "Difference", in.subtract(out), EmailLayout.BLUE);
-        content.append("</tr></table>");
+        content.append("</table>");
         table(content, "Income", incomes.stream()
                 .map(i -> new Row(i.getName(), i.getCategoryName(), i.getAmount())).toList());
         table(content, "Expenses", expenses.stream()
@@ -235,9 +235,10 @@ public class NotificationService {
     }
 
     private void summary(StringBuilder body, String title, BigDecimal amount, String colour) {
-        body.append("<td style=\"padding:12px\"><span style=\"font-size:12px;color:#3A4250\">").append(title)
-                .append("</span><br><strong style=\"font-size:17px;color:").append(colour).append("\">")
-                .append(EmailLayout.rupees(amount)).append("</strong></td>");
+        // one total per row, so large amounts still fit on a phone
+        body.append("<tr><td style=\"padding:8px 12px;font-size:13px;color:#3A4250\">").append(title)
+                .append("</td><td style=\"padding:8px 12px;text-align:right\"><strong style=\"font-size:17px;color:").append(colour).append("\">")
+                .append(EmailLayout.rupees(amount)).append("</strong></td></tr>");
     }
 
     private void table(StringBuilder body, String title, List<Row> rows) {

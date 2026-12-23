@@ -53,8 +53,8 @@ public final class EmailLayout {
                 + "<td style=\"background:" + BLUE + ";border-radius:6px\"><a href=\"" + href + "\" style=\"display:inline-block;"
                 + "padding:12px 24px;color:#ffffff;text-decoration:none;font-weight:600\">" + HtmlUtils.htmlEscape(label)
                 + "</a></td></tr></table>"
-                + "<p style=\"margin:0;font-size:12px;color:" + MUTED + ";word-break:break-all\">Button not working? "
-                + "Copy this address into your browser:<br><a href=\"" + href + "\" style=\"color:" + BLUE + "\">" + href + "</a></p>";
+                + "<p style=\"margin:0;font-size:12px;color:" + MUTED + ";\">Button not working? "
+                + "Copy this address into your browser:<br><a href=\"" + href + "\" style=\"color:" + BLUE + ";word-break:break-all\">" + href + "</a></p>";
     }
 
     /** Rupees grouped the Indian way (6,67,83,838), with paise only when there are any. */

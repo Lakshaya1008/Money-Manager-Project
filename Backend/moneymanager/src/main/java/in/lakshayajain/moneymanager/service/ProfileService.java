@@ -94,7 +94,8 @@ public class ProfileService {
         String link = activationURL + "/activate?token=" + profile.getActivationToken();
         try {
             emailService.sendEmail(profile.getEmail(), "Activate your Money Manager account",
-                    EmailLayout.page(profile.getFullName(), "Activate your account",
+                    // no name: whoever signed up chose it, and the address is not proven to be theirs yet
+                    EmailLayout.page(null, "Activate your account",
                             EmailLayout.paragraph("One step left. This link works for 24 hours.")
                                     + EmailLayout.button("Activate my account", link),
                             "If you did not sign up for Money Manager, ignore this email."));
@@ -119,7 +120,7 @@ public class ProfileService {
             String link = activationURL + "/reset-password?token=" + token;
             try {
                 emailService.sendEmail(normalizedEmail, "Reset your Money Manager password",
-                        EmailLayout.page(profile.getFullName(), "Reset your password",
+                        EmailLayout.page(Boolean.TRUE.equals(profile.getIsActive()) ? profile.getFullName() : null, "Reset your password",
                                 EmailLayout.paragraph("This link works for 1 hour, and only the newest one works.")
                                         + EmailLayout.button("Reset my password", link),
                                 "If you did not ask for this, ignore this email. Your password stays the same."));
