@@ -27,6 +27,7 @@ import in.lakshayajain.moneymanager.exception.BaseException;
 import in.lakshayajain.moneymanager.security.AppUser;
 import in.lakshayajain.moneymanager.security.RateLimiter;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -69,17 +70,22 @@ public class ProfileService {
         // hashed before the lookup, so both answers take about as long
         String password = passwordEncoder.encode(request.password());
         // counted before the lookup, so a taken and a free email stop sending at the same attempt
-        if (!rateLimiter.tryAcquire("signup:" + email, 3) || !mayMail(email)) {
+        if (!rateLimiter.tryAcquire("signup:" + email, 3)) {
             return;
         }
         ProfileEntity existing = profileRepository.findByEmail(email).orElse(null);
         if (existing == null) {
-            sendActivationLink(ProfileEntity.builder()
-                    .fullName(request.fullName().trim())
-                    .email(email)
-                    .password(password)
-                    .profileImageUrl(request.profileImageUrl())
-                    .build());
+            try {
+                sendActivationLink(ProfileEntity.builder()
+                        .fullName(request.fullName().trim())
+                        .email(email)
+                        .password(password)
+                        .profileImageUrl(request.profileImageUrl())
+                        .build());
+            } catch (DataIntegrityViolationException e) {
+                // another sign-up for this address got there first: answer the same, not with a conflict
+                log.info("Two sign-ups for one address arrived together");
+            }
         } else if (Boolean.TRUE.equals(existing.getIsActive())) {
             sendAlreadyRegistered(existing);
         } else {
@@ -91,16 +97,17 @@ public class ProfileService {
         }
     }
 
-    /** A stranger typing someone's address into these forms cannot fill their inbox. */
-    private boolean mayMail(String email) {
-        return rateLimiter.tryAcquireDaily("to:" + email, 5);
-    }
-
     // Sent after the answer: waiting for the mail server would show which addresses have an account.
     // shortcut: a mail in flight is lost if the server stops; queue it in the database if that matters.
     private void sendLater(ProfileEntity profile, String kind, String subject, String html) {
         String to = profile.getEmail();
         Long id = profile.getId();
+        // A stranger typing this address into the forms cannot fill its inbox. Only mail really sent is
+        // counted, and reset links have their own allowance, so the other forms cannot use it up.
+        if (!rateLimiter.tryAcquireDaily(("reset".equals(kind) ? "to-reset:" : "to:") + to, 5)) {
+            log.warn("Daily email limit for profile {} reached", id);
+            return;
+        }
         mail.execute(() -> {
             try {
                 emailService.sendEmail(to, subject, html);
@@ -140,7 +147,7 @@ public class ProfileService {
     public void resendActivation(String email, String ip) {
         String normalizedEmail = requireEmail(email);
         limitMail("mail-ip:", ip);
-        if (!rateLimiter.tryAcquire("activation:" + normalizedEmail, 3) || !mayMail(normalizedEmail)) {
+        if (!rateLimiter.tryAcquire("activation:" + normalizedEmail, 3)) {
             return;
         }
         profileRepository.findByEmail(normalizedEmail)
@@ -164,7 +171,7 @@ public class ProfileService {
     public void forgotPassword(String email, String ip) {
         String normalizedEmail = requireEmail(email);
         limitMail("mail-ip:", ip);
-        if (!rateLimiter.tryAcquire("reset:" + normalizedEmail, 3) || !mayMail(normalizedEmail)) {
+        if (!rateLimiter.tryAcquire("reset:" + normalizedEmail, 3)) {
             return;
         }
         profileRepository.findByEmail(normalizedEmail).ifPresent(profile -> {
@@ -206,6 +213,10 @@ public class ProfileService {
         profile.setIsActive(true);
         profile.setActivationToken(null);
         profile.setActivationTokenExpiry(null);
+        if (wasInactive) {
+            // whoever signed up chose the photo, and that may not have been the owner of the address
+            profile.setProfileImageUrl(null);
+        }
         profileRepository.save(profile);
         if (wasInactive) {
             createDefaultCategories(profile);

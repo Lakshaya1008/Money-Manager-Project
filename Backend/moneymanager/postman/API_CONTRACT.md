@@ -318,25 +318,14 @@ Authenticate user and receive JWT token.
 }
 ```
 
-*User Not Found (404 Not Found):*
-```json
-{
-  "timestamp": "2026-02-14T10:30:00",
-  "status": 404,
-  "error": "Not Found",
-  "errorCode": "RESOURCE_NOT_FOUND",
-  "message": "No account found with email 'john.doe@example.com'. Please register first."
-}
-```
-
-*Account Not Activated (401 Unauthorized):*
+*Wrong email, wrong password, or not yet activated (401 Unauthorized):*
 ```json
 {
   "timestamp": "2026-02-14T10:30:00",
   "status": 401,
   "error": "Unauthorized",
   "errorCode": "AUTHENTICATION_ERROR",
-  "message": "Account is not activated. Please check your email for the activation link and activate your account before logging in."
+  "message": "Email or password is incorrect"
 }
 ```
 
@@ -1785,7 +1774,7 @@ export const authService = {
   login: (data: LoginRequest) =>
     apiClient.post<LoginResponse>('/login', data),
 
-  activate: (token: string) =>
+  activate: (token: string, password: string) =>
     apiClient.post<SuccessMessage>('/activate', { token, password }),
 
   checkHealth: () =>

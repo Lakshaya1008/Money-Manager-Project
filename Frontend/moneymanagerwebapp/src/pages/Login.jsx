@@ -40,6 +40,7 @@ const Login = () => {
             return;
         }
         setError("");
+        setEmail(submittedEmail); // the resend button needs it even when the browser autofilled the box
 
         try {
             const response = await axiosConfig.post(API_ENDPOINTS.LOGIN, {

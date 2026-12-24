@@ -564,15 +564,39 @@ class ApiTest {
     }
 
     @Test
-    void oneAddressGetsAtMostFiveAccountEmailsADay() throws Exception {
+    void theOtherFormsCannotUseUpThePasswordResetAllowance() throws Exception {
         String email = newEmail();
+        register(email, "");
+        String body = "{\"email\":\"" + email + "\"}";
+        // more windows than one day's allowance of activation mail
         for (int i = 0; i < 3; i++) {
-            register(email, "");
+            rateLimiter.resetPrefix("activation:");
+            for (int j = 0; j < 3; j++) {
+                call("POST", "/resend-activation", null, body);
+            }
         }
-        for (int i = 0; i < 3; i++) {
-            assertEquals(200, call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}").status());
-        }
+        verify(emailService, after(1000).times(5)).sendEmail(eq(email), eq("Activate your Money Manager account"), any());
 
-        verify(emailService, after(1000).times(5)).sendEmail(eq(email), any(), any());
+        for (int i = 0; i < 3; i++) {
+            rateLimiter.resetPrefix("reset:");
+            for (int j = 0; j < 3; j++) {
+                assertEquals(200, call("POST", "/forgot-password", null, body).status());
+            }
+        }
+        verify(emailService, after(1000).times(5)).sendEmail(eq(email), eq("Reset your Money Manager password"), any());
+    }
+
+    @Test
+    void twoSignUpsAtOnceForOneEmailBothLookNormal() throws Exception {
+        String email = newEmail();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> register(email, "").status());
+            var second = pool.submit(() -> register(email, "").status());
+            assertEquals(201, first.get());
+            assertEquals(201, second.get());
+        } finally {
+            pool.shutdown();
+        }
     }
 }
