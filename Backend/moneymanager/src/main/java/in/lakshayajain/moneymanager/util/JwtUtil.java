@@ -42,6 +42,7 @@ public class JwtUtil {
         if (PUBLISHED_SECRETS.contains(HexFormat.of().formatHex(hash))) {
             throw new IllegalStateException("JWT_SECRET is a published example. Generate one: openssl rand -base64 32");
         }
+        getSigningKey(); // an empty or short secret stops startup here, not at the first sign-in
     }
 
     private SecretKey getSigningKey() {

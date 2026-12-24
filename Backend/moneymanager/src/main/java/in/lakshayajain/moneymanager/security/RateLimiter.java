@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Counts attempts per key in 15 minute or one day windows. Kept in memory: it is per server instance and
+ * Counts attempts per key in 15 minute, one hour or one day windows. Kept in memory: it is per server instance and
  * starts again after a restart, which is enough while the app runs as one instance.
  */
 @Component
@@ -26,6 +26,10 @@ public class RateLimiter {
     /** Records one attempt and says whether it is still within the limit. */
     public boolean tryAcquire(String key, int limit) {
         return tryAcquire(key, limit, WINDOW_MILLIS);
+    }
+
+    public boolean tryAcquireHourly(String key, int limit) {
+        return tryAcquire(key, limit, Duration.ofHours(1).toMillis());
     }
 
     /** A daily allowance. A restart forgets it, like every count here. */

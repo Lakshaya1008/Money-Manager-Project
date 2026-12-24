@@ -98,11 +98,11 @@ public class ProfileService {
     }
 
     // A stranger typing an address into the forms cannot fill its inbox. Asked only when a mail would be
-    // sent, and reset links have their own allowance, so the other forms cannot use it up.
-    private boolean mayMail(String kind, String email) {
-        boolean allowed = rateLimiter.tryAcquireDaily(kind + email, 5);
+    // sent. Reset links are limited separately, so these forms cannot use up their allowance.
+    private boolean mayMail(String email) {
+        boolean allowed = rateLimiter.tryAcquireDaily("to:" + email, 5);
         if (!allowed) {
-            log.warn("Daily limit of {} mails to one address reached", kind);
+            log.warn("Daily limit of account mails to one address reached");
         }
         return allowed;
     }
@@ -131,7 +131,7 @@ public class ProfileService {
     }
 
     private void sendAlreadyRegistered(ProfileEntity profile) {
-        if (!mayMail("to:", profile.getEmail())) {
+        if (!mayMail(profile.getEmail())) {
             return;
         }
         sendLater(profile, "sign-up notice", "You already have a Money Manager account",
@@ -163,7 +163,7 @@ public class ProfileService {
     }
 
     private void sendActivationLink(ProfileEntity profile) {
-        boolean allowed = mayMail("to:", profile.getEmail());
+        boolean allowed = mayMail(profile.getEmail());
         if (!allowed && profile.getId() != null) {
             return; // changing nothing keeps the link already in the inbox working
         }
@@ -189,8 +189,10 @@ public class ProfileService {
             return;
         }
         profileRepository.findByEmail(normalizedEmail).ifPresent(profile -> {
-            // asked before the old link is replaced, so it keeps working when nothing more will be sent
-            if (!mayMail("to-reset:", normalizedEmail)) {
+            // Per hour, the life of a link: once refused, the last one mailed still works, so a stranger
+            // asking over and over cannot lock the owner out. Asked before that link would be replaced.
+            if (!rateLimiter.tryAcquireHourly("to-reset:" + normalizedEmail, 3)) {
+                log.warn("Hourly limit of reset mails to profile {} reached", profile.getId());
                 return;
             }
             String token = UUID.randomUUID().toString();

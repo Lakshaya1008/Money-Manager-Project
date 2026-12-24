@@ -589,11 +589,11 @@ class ApiTest {
             }
         }
         ArgumentCaptor<String> mails = ArgumentCaptor.forClass(String.class);
-        verify(emailService, after(1000).times(5)).sendEmail(eq(email), eq("Reset your Money Manager password"), any());
+        verify(emailService, after(1000).times(3)).sendEmail(eq(email), eq("Reset your Money Manager password"), any());
         // captured in a second step: a waiting verify collects the same mails again on every look
-        verify(emailService, times(5))
+        verify(emailService, times(3))
                 .sendEmail(eq(email), eq("Reset your Money Manager password"), mails.capture());
-        // the four requests past the limit left the last emailed link alone
+        // the six requests past the limit left the last emailed link alone
         var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)");
         boolean someEmailedLinkWorks = false;
         for (String mail : mails.getAllValues()) {
