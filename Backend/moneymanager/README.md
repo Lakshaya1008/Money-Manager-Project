@@ -209,7 +209,7 @@ export ACTIVATION_BASE_URL=http://localhost:5173
 $env:DATABASE_URL="jdbc:postgresql://localhost:5432/moneymanager"
 $env:DATABASE_USERNAME="moneymanager_user"
 $env:DATABASE_PASSWORD="your_secure_password"
-$env:JWT_SECRET="<paste the output of: openssl rand -base64 32>"
+$env:JWT_SECRET=""   # paste the output of: openssl rand -base64 32
 $env:BREVO_API_KEY="xkeysib-your-brevo-api-key"
 $env:BREVO_SENDER_EMAIL="noreply@yourdomain.com"
 $env:CORS_ALLOWED_ORIGINS="http://localhost:5173"
@@ -277,7 +277,8 @@ curl http://localhost:8081/api/v1.0/health
 | `GET` | `/health` | Health check |
 | `GET` | `/status` | Status check |
 | `POST` | `/register` | Register a new account |
-| `GET` | `/activate?token=xxx` | Activate account via email link |
+| `POST` | `/activate` | Activate with `{token, password}` from the email link |
+| `POST` | `/resend-activation` | Send a new activation link |
 | `POST` | `/login` | Login and receive JWT token |
 | `POST` | `/forgot-password` | Send password reset email |
 | `POST` | `/reset-password` | Reset password using token |

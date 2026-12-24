@@ -29,6 +29,7 @@ public class JwtUtil {
 
     /** SHA-256 of the example secrets once published in this repository: anyone can sign tokens with them. */
     private static final Set<String> PUBLISHED_SECRETS = Set.of(
+            "159e3907ede0fadfd5c219fbe2159cae90dbf7c675107e28495e4430be526e02",
             "172f8460714b1e34292c0be80db4825e725bc99a72ef1925658c70278b0ad611",
             "38b78153e72950cb53a21864f7ff84bdde3cbc8d147f3ecafddd8be3ca2a32ec",
             "ca71151d7535080af44a78e92672a43e7b50c1600ddddda88766188222a78791",

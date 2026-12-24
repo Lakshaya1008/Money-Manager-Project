@@ -22,6 +22,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -159,7 +161,7 @@ class ApiTest {
         assertEquals(401, unknown.status());
         assertEquals(401, wrongPassword.status());
         assertEquals(unknown.body().get("message"), wrongPassword.body().get("message"));
-        assertEquals(403, login(email, "secret123").status(), "right password, not yet activated");
+        assertEquals(401, login(email, "secret123").status(), "not yet activated looks like a wrong password");
     }
 
     @Test
@@ -327,7 +329,7 @@ class ApiTest {
         call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
 
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        verify(emailService, times(2)).sendEmail(eq(email), any(), body.capture());
+        verify(emailService, timeout(3000).times(2)).sendEmail(eq(email), any(), body.capture());
         body.getAllValues().forEach(html -> assertFalse(html.contains("evil.example")));
     }
 
@@ -446,7 +448,7 @@ class ApiTest {
         register(email, "");
         call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
         ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
-        verify(emailService).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
+        verify(emailService, timeout(3000)).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
         var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)").matcher(mail.getValue());
         assertTrue(link.find());
 
@@ -469,7 +471,7 @@ class ApiTest {
 
         assertEquals(201, again.status());
         assertEquals(first.body().get("message"), again.body().get("message"));
-        verify(emailService).sendEmail(eq(email), eq("You already have a Money Manager account"), any());
+        verify(emailService, timeout(3000)).sendEmail(eq(email), eq("You already have a Money Manager account"), any());
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM profile WHERE email = ?", Integer.class, email));
     }
 
@@ -480,7 +482,7 @@ class ApiTest {
         String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
 
         assertEquals(400, activate(activation, "not-the-password").status());
-        assertEquals(403, login(email, "secret123").status());
+        assertEquals(401, login(email, "secret123").status());
         assertEquals(200, activate(activation, "secret123").status());
     }
 
@@ -515,7 +517,7 @@ class ApiTest {
 
         call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
         ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
-        verify(emailService).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
+        verify(emailService, timeout(3000)).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
         var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)").matcher(mail.getValue());
         assertTrue(link.find());
         call("POST", "/reset-password", null, "{\"token\":\"" + link.group(1) + "\",\"newPassword\":\"newsecret123\"}");
@@ -547,5 +549,30 @@ class ApiTest {
                 .PUT(HttpRequest.BodyPublishers.ofString(huge))
                 .build();
         assertEquals(413, client.send(form, HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+    @Test
+    void signingUpAgainBeforeActivatingKeepsTheNewestDetails() throws Exception {
+        String email = newEmail();
+        register(email, "");
+        call("POST", "/register", null,
+                "{\"fullName\":\"New Name\",\"email\":\"" + email + "\",\"password\":\"newer-password\"}");
+        String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
+
+        assertEquals(200, activate(activation, "newer-password").status());
+        assertEquals("New Name", jdbc.queryForObject("SELECT full_name FROM profile WHERE email = ?", String.class, email));
+    }
+
+    @Test
+    void oneAddressGetsAtMostFiveAccountEmailsADay() throws Exception {
+        String email = newEmail();
+        for (int i = 0; i < 3; i++) {
+            register(email, "");
+        }
+        for (int i = 0; i < 3; i++) {
+            assertEquals(200, call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}").status());
+        }
+
+        verify(emailService, after(1000).times(5)).sendEmail(eq(email), any(), any());
     }
 }

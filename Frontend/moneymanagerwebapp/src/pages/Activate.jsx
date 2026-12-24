@@ -32,13 +32,13 @@ const Activate = () => {
         } catch (err) {
             const text = err.response?.data?.message
                 || "Activation failed. The link may have already been used or expired.";
-            // a wrong password or too many tries can be retried; a dead link cannot
-            if (err.response?.status === 400 || err.response?.status === 429) {
-                setFormError(text);
-                setStatus("form");
-            } else {
+            // only a dead link ends here; a wrong password, a sleeping server or a lost connection can be retried
+            if (err.response?.status === 404) {
                 setMessage(text);
                 setStatus("error");
+            } else {
+                setFormError(err.response ? text : "Could not reach the server. Please try again.");
+                setStatus("form");
             }
         }
     };
