@@ -33,6 +33,11 @@ public class ExcelService {
     private static final int MAX_WIDTH = 60;
     private static final int DATE_WIDTH = 14; // "03 Apr 2026", otherwise shown as ########
     private static final int AMOUNT_WIDTH = 18;
+    private static final int TOTAL_LABEL_WIDTH = 14; // "Total expense" in bold
+
+    // Grouped the Indian way (1,25,000). The conditions follow the value on screen, so filtered totals stay right.
+    private static final String RUPEES = "[>=10000000]\"₹\"##\\,##\\,##\\,##0.00;"
+            + "[>=100000]\"₹\"##\\,##\\,##0.00;\"₹\"##,##0.00";
 
     private record Entry(LocalDateTime date, String type, String name, String category, double amount) {
     }
@@ -116,6 +121,7 @@ public class ExcelService {
             sheet.createFreezePane(0, 1);
             sheet.setAutoFilter(new CellRangeAddress(0, entries.size(), 0, headers.size() - 1));
             if (!entries.isEmpty()) {
+                widths[amountColumn - 1] = Math.max(widths[amountColumn - 1], TOTAL_LABEL_WIDTH);
                 addTotals(sheet, styles, entries, amountColumn, withType);
             }
             for (int i = 0; i < widths.length; i++) {
@@ -135,19 +141,24 @@ public class ExcelService {
         int row = entries.size() + 2;
         if (!withType) {
             // SUBTOTAL(109) adds only the rows the filter is showing.
-            total(sheet, styles, row, column, "Total", "SUBTOTAL(109," + amounts + ")", sum(entries, null));
+            total(sheet, styles, row, column, "Total", "ROUND(SUBTOTAL(109," + amounts + "),2)", sum(entries, null));
             return;
         }
         double income = sum(entries, "Income");
         double expense = sum(entries, "Expense");
         String types = "B2:B" + (entries.size() + 1);
-        total(sheet, styles, row, column, "Total income", "SUMIF(" + types + ",\"Income\"," + amounts + ")", income);
-        total(sheet, styles, row + 1, column, "Total expense", "SUMIF(" + types + ",\"Expense\"," + amounts + ")", expense);
-        total(sheet, styles, row + 2, column, "Balance", letter + (row + 1) + "-" + letter + (row + 2), income - expense);
+        total(sheet, styles, row, column, "Total income", "ROUND(SUMIF(" + types + ",\"Income\"," + amounts + "),2)", income);
+        total(sheet, styles, row + 1, column, "Total expense", "ROUND(SUMIF(" + types + ",\"Expense\"," + amounts + "),2)", expense);
+        total(sheet, styles, row + 2, column, "Balance", "ROUND(" + letter + (row + 1) + "-" + letter + (row + 2) + ",2)", round(income - expense));
     }
 
     private static double sum(List<Entry> entries, String type) {
-        return entries.stream().filter(e -> type == null || e.type().equals(type)).mapToDouble(Entry::amount).sum();
+        return round(entries.stream().filter(e -> type == null || e.type().equals(type)).mapToDouble(Entry::amount).sum());
+    }
+
+    // Adding paise as binary fractions leaves tiny leftovers.
+    private static double round(double value) {
+        return Math.round(value * 100) / 100.0;
     }
 
     private static void total(Sheet sheet, Styles styles, int rowIndex, int column, String label, String formula,
@@ -191,13 +202,15 @@ public class ExcelService {
             return money(format(value), true);
         }
 
-        // Grouped the Indian way (1,25,000), which Excel only does with a format chosen by size.
+        // A negative balance cannot use the conditions, and it never changes with filtering.
         private static String format(double value) {
-            double size = Math.abs(value);
-            if (size >= 10_000_000) {
+            if (value >= 0) {
+                return RUPEES;
+            }
+            if (value <= -10_000_000) {
                 return "\"₹\"#\\,##\\,##\\,##0.00";
             }
-            return size >= 100_000 ? "\"₹\"#\\,##\\,##0.00" : "\"₹\"#,##0.00";
+            return value <= -100_000 ? "\"₹\"#\\,##\\,##0.00" : "\"₹\"#,##0.00";
         }
 
         private CellStyle money(String format, boolean isBold) {

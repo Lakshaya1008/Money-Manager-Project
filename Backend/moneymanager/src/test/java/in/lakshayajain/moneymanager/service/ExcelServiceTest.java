@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ExcelServiceTest {
 
@@ -88,6 +89,25 @@ class ExcelServiceTest {
             assertEquals("\u20b91,25,00,000.00", shown.formatCellValue(sheet.getRow(3).getCell(3)));
             assertEquals("Total", sheet.getRow(5).getCell(2).getStringCellValue());
             assertEquals(13750500.0, sheet.getRow(5).getCell(3).getNumericCellValue());
+        }
+    }
+
+    @Test
+    void totalsAreRoundedAndTheirLabelsFit() throws Exception {
+        LocalDateTime date = LocalDateTime.of(2026, 2, 5, 8, 30);
+        List<IncomeDTO> incomes = List.of(IncomeDTO.builder().name("a").amount(new BigDecimal("0.30")).date(date).build());
+        List<ExpenseDTO> expenses = java.util.stream.Stream.of("0.10", "0.20")
+                .map(amount -> ExpenseDTO.builder().name("b").amount(new BigDecimal(amount)).date(date).build())
+                .toList();
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        excelService.writeFullReportToExcel(output, incomes, expenses);
+
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
+            Sheet sheet = workbook.getSheet("All Transactions");
+            // a zero balance must not be a tiny negative number, shown as -0.00
+            assertEquals("0.0", String.valueOf(sheet.getRow(7).getCell(4).getNumericCellValue()));
+            assertTrue(sheet.getColumnWidth(3) >= 14 * 256);
         }
     }
 }
