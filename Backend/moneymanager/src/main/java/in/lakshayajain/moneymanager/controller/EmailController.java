@@ -61,6 +61,9 @@ public class EmailController {
         if (!rateLimiter.tryAcquire("report-mail:" + profile.getId(), 5)) {
             throw ProfileService.tooManyRequests();
         }
+        if (!rateLimiter.tryAcquireDaily("report-day:" + profile.getId(), 10)) {
+            throw ProfileService.dailyLimitReached();
+        }
         return profile;
     }
 

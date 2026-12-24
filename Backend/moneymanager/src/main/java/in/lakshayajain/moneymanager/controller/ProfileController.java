@@ -25,23 +25,25 @@ public class ProfileController {
     private final ClientIp clientIp;
 
     @PostMapping("/register")
-    public ResponseEntity<ProfileDTO> registerProfile(@Valid @RequestBody RegisterRequest request,
-                                                      HttpServletRequest http) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(profileService.registerProfile(request, clientIp.of(http)));
-    }
-
-    @GetMapping("/activate")
-    public ResponseEntity<Map<String, Object>> activateProfile(@RequestParam String token) {
-        boolean isActivated = profileService.activateProfile(token);
+    public ResponseEntity<Map<String, Object>> registerProfile(@Valid @RequestBody RegisterRequest request,
+                                                               HttpServletRequest http) {
+        profileService.registerProfile(request, clientIp.of(http));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());
-        if (isActivated) {
-            response.put("status", HttpStatus.OK.value());
-            response.put("message", "Profile activated successfully. You can now login to your account.");
-            return ResponseEntity.ok(response);
-        } else {
+        response.put("message", "Check your email to finish signing up.");
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/activate")
+    public ResponseEntity<Map<String, Object>> activateProfile(@RequestBody Map<String, String> body) {
+        if (!profileService.activateProfile(body.get("token"), body.get("password"))) {
             throw new ResourceNotFoundException("Activation token not found or already used.");
         }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("timestamp", LocalDateTime.now().toString());
+        response.put("status", HttpStatus.OK.value());
+        response.put("message", "Profile activated successfully. You can now login to your account.");
+        return ResponseEntity.ok(response);
     }
 
     @PostMapping("/login")

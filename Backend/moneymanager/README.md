@@ -423,7 +423,7 @@ docker run -d \
   -e DATABASE_URL=jdbc:postgresql://host.docker.internal:5432/moneymanager \
   -e DATABASE_USERNAME=your_username \
   -e DATABASE_PASSWORD=your_password \
-  -e JWT_SECRET=your_32_char_secret_key_here \
+  -e JWT_SECRET="$(openssl rand -base64 32)" \
   -e BREVO_API_KEY=xkeysib-your-api-key \
   -e BREVO_SENDER_EMAIL=noreply@yourapp.com \
   -e EMAIL_USE_API=true \

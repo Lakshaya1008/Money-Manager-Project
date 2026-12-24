@@ -78,8 +78,8 @@ class ApiTest {
     // Every test signs up from this one address, which would otherwise reach the limit.
     @BeforeEach
     void clearSignUpLimit() {
-        rateLimiter.reset("mail-ip:127.0.0.1");
-        rateLimiter.reset("mail-ip:0:0:0:0:0:0:0:1");
+        rateLimiter.resetPrefix("register-ip:");
+        rateLimiter.resetPrefix("mail-");
     }
 
     record Reply(int status, JsonNode body) {
@@ -110,12 +110,20 @@ class ApiTest {
         return call("POST", "/login", null, "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}");
     }
 
+    Reply activate(String token, String password) throws Exception {
+        return call("POST", "/activate", null, "{\"token\":\"" + token + "\",\"password\":\"" + password + "\"}");
+    }
+
+    long idOf(String email) {
+        return jdbc.queryForObject("SELECT id FROM profile WHERE email = ?", Long.class, email);
+    }
+
     /** Registers, activates and signs in; returns the token. */
     String user() throws Exception {
         String email = newEmail();
         assertEquals(201, register(email, "").status());
         String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
-        assertEquals(200, call("GET", "/activate?token=" + activation, null, null).status());
+        assertEquals(200, activate(activation, "secret123").status());
         return login(email, "secret123").body().get("token").asString();
     }
 
@@ -131,7 +139,8 @@ class ApiTest {
     @Test
     void signingUpWithAnExistingIdCannotTouchThatAccount() throws Exception {
         String victim = newEmail();
-        long id = register(victim, "").body().get("id").asLong();
+        register(victim, "");
+        long id = idOf(victim);
 
         Reply attacker = register(newEmail(), ",\"id\":" + id);
 
@@ -193,7 +202,7 @@ class ApiTest {
         jdbc.update("UPDATE profile SET activation_token_expiry = LOCALTIMESTAMP - INTERVAL '1 day' WHERE email = ?", email);
         String token = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
 
-        assertEquals(404, call("GET", "/activate?token=" + token, null, null).status());
+        assertEquals(404, activate(token, "secret123").status());
     }
 
     long category(String token, String type, String name) throws Exception {
@@ -225,8 +234,8 @@ class ApiTest {
         String theirs = user();
         long id = expense(mine, category(mine, "EXPENSE", "Snacks"), "10", null).body().get("id").asLong();
 
-        assertEquals(403, call("PUT", "/expenses/" + id, theirs, "{\"name\":\"hacked\"}").status());
-        assertEquals(403, call("DELETE", "/expenses/" + id, theirs, null).status());
+        assertEquals(404, call("PUT", "/expenses/" + id, theirs, "{\"name\":\"hacked\"}").status());
+        assertEquals(404, call("DELETE", "/expenses/" + id, theirs, null).status());
         assertEquals(0, call("POST", "/filter", theirs, "{\"type\":\"expense\"}").body().size());
     }
 
@@ -416,6 +425,14 @@ class ApiTest {
         }
         assertEquals(429, call("POST", "/email/income-excel", token, null).status());
 
+        // five more in a later window reach the day's ten, and the next is refused
+        rateLimiter.resetPrefix("report-mail:");
+        for (int i = 0; i < 5; i++) {
+            assertEquals(200, call("POST", "/email/expense-excel", token, null).status());
+        }
+        rateLimiter.resetPrefix("report-mail:");
+        assertEquals(429, call("POST", "/email/expense-excel", token, null).status());
+
         clearSignUpLimit();
         for (int i = 0; i < 20; i++) {
             assertEquals(201, register(newEmail(), "").status());
@@ -439,5 +456,96 @@ class ApiTest {
         Reply signedIn = login(email, "newsecret123");
         assertEquals(200, signedIn.status());
         assertEquals(7, call("GET", "/categories", signedIn.body().get("token").asString(), null).body().size());
+    }
+
+    @Test
+    void signingUpWithATakenEmailLooksTheSameAndTellsTheOwner() throws Exception {
+        String email = newEmail();
+        Reply first = register(email, "");
+        String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
+        activate(activation, "secret123");
+
+        Reply again = register(email, "");
+
+        assertEquals(201, again.status());
+        assertEquals(first.body().get("message"), again.body().get("message"));
+        verify(emailService).sendEmail(eq(email), eq("You already have a Money Manager account"), any());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM profile WHERE email = ?", Integer.class, email));
+    }
+
+    @Test
+    void activationNeedsThePasswordChosenAtSignUp() throws Exception {
+        String email = newEmail();
+        register(email, "");
+        String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
+
+        assertEquals(400, activate(activation, "not-the-password").status());
+        assertEquals(403, login(email, "secret123").status());
+        assertEquals(200, activate(activation, "secret123").status());
+    }
+
+    @Test
+    void changingThePasswordCancelsAResetLinkAndLimitsGuesses() throws Exception {
+        String token = user();
+        String email = call("GET", "/profile", token, null).body().get("email").asString();
+        call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
+
+        Reply changed = call("PUT", "/profile/change-password", token,
+                "{\"oldPassword\":\"secret123\",\"newPassword\":\"another123\"}");
+        assertEquals(200, changed.status());
+        assertEquals(null, jdbc.queryForObject("SELECT reset_password_token FROM profile WHERE email = ?", String.class, email));
+
+        String newToken = changed.body().get("token").asString();
+        String wrong = "{\"oldPassword\":\"nope-nope\",\"newPassword\":\"another123\"}";
+        for (int i = 0; i < 5; i++) {
+            assertEquals(400, call("PUT", "/profile/change-password", newToken, wrong).status());
+        }
+        assertEquals(429, call("PUT", "/profile/change-password", newToken, wrong).status());
+    }
+
+    @Test
+    void aPasswordResetEndsALockoutAndLeavesDeletedCategoriesDeleted() throws Exception {
+        String token = user();
+        String email = call("GET", "/profile", token, null).body().get("email").asString();
+        jdbc.update("DELETE FROM tbl_categories WHERE profile_id = ?", idOf(email));
+        for (int i = 0; i < 6; i++) {
+            login(email, "wrong-password");
+        }
+        assertEquals(429, login(email, "secret123").status());
+
+        call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
+        var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)").matcher(mail.getValue());
+        assertTrue(link.find());
+        call("POST", "/reset-password", null, "{\"token\":\"" + link.group(1) + "\",\"newPassword\":\"newsecret123\"}");
+
+        Reply signedIn = login(email, "newsecret123");
+        assertEquals(200, signedIn.status());
+        assertEquals(0, call("GET", "/categories", signedIn.body().get("token").asString(), null).body().size());
+    }
+
+    @Test
+    void storedDataPerUserIsCapped() throws Exception {
+        String token = user();
+        long id = call("GET", "/profile", token, null).body().get("id").asLong();
+        jdbc.update("INSERT INTO tbl_categories (profile_id, name, type) SELECT ?, 'c' || n, 'EXPENSE' FROM generate_series(1, 193) n", id);
+
+        assertEquals(400, call("POST", "/categories", token, "{\"name\":\"one too many\",\"type\":\"EXPENSE\"}").status());
+
+        long category = call("GET", "/categories/EXPENSE", token, null).body().get(0).get("id").asLong();
+        jdbc.update("INSERT INTO tbl_expenses (profile_id, category_id, name, amount, date) "
+                + "SELECT ?, ?, 'e', 1, LOCALTIMESTAMP FROM generate_series(1, 10000)", id, category);
+        assertEquals(400, expense(token, category, "5", null).status());
+    }
+
+    @Test
+    void bodiesOfOtherKindsAreNotReadFirst() throws Exception {
+        String huge = "a=" + "a".repeat(70_000);
+        HttpRequest form = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0/forgot-password"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .PUT(HttpRequest.BodyPublishers.ofString(huge))
+                .build();
+        assertEquals(413, client.send(form, HttpResponse.BodyHandlers.ofString()).statusCode());
     }
 }

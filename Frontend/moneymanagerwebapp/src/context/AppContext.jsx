@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import PropTypes from "prop-types";
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -15,6 +15,18 @@ export const AppContextProvider = ({ children }) => {
         () => localStorage.getItem("token") || null
     );
 
+    // Signing out or switching account in another tab reloads this one, so it cannot keep showing the old data.
+    useEffect(() => {
+        const onStorage = (event) => {
+            if (event.key !== "user" || !event.oldValue) return;
+            const before = JSON.parse(event.oldValue).id;
+            const after = event.newValue ? JSON.parse(event.newValue).id : null;
+            if (before !== after) window.location.reload();
+        };
+        window.addEventListener("storage", onStorage);
+        return () => window.removeEventListener("storage", onStorage);
+    }, []);
+
     // FIXED: wrapped in useCallback so these functions have stable references.
     // Without useCallback, every re-render of AppContextProvider creates new
     // function objects. useUser.jsx has [user, updateUser, clearUser, navigate]
@@ -28,6 +40,9 @@ export const AppContextProvider = ({ children }) => {
     }, []);
 
     const updateUser = useCallback((updatedUser) => {
+        // A reply that arrives after signing out, or after another account signed in, is dropped.
+        const stored = JSON.parse(localStorage.getItem("user") || "null");
+        if (!localStorage.getItem("token") || (stored && stored.id !== updatedUser.id)) return;
         setUser(updatedUser);
         localStorage.setItem("user", JSON.stringify(updatedUser));
     }, []);
