@@ -2,6 +2,15 @@ package in.lakshayajain.moneymanager;
 
 import in.lakshayajain.moneymanager.dto.AuthDTO;
 import in.lakshayajain.moneymanager.exception.BaseException;
+import in.lakshayajain.moneymanager.entity.ProfileEntity;
+import in.lakshayajain.moneymanager.repository.ProfileRepository;
+import in.lakshayajain.moneymanager.security.RateLimiter;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.dao.OptimisticLockingFailureException;
+import java.io.ByteArrayInputStream;
+import java.time.Duration;
+import java.util.regex.Pattern;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import in.lakshayajain.moneymanager.service.EmailService;
 import in.lakshayajain.moneymanager.service.ProfileService;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -60,6 +69,18 @@ class ApiTest {
 
     private final HttpClient client = HttpClient.newHttpClient();
     private final ObjectMapper json = new ObjectMapper();
+
+    @Autowired
+    RateLimiter rateLimiter;
+    @Autowired
+    ProfileRepository profileRepository;
+
+    // Every test signs up from this one address, which would otherwise reach the limit.
+    @BeforeEach
+    void clearSignUpLimit() {
+        rateLimiter.reset("mail-ip:127.0.0.1");
+        rateLimiter.reset("mail-ip:0:0:0:0:0:0:0:1");
+    }
 
     record Reply(int status, JsonNode body) {
     }
@@ -354,5 +375,69 @@ class ApiTest {
         assertEquals(1, jdbc.queryForObject("SELECT attempts FROM email_jobs j JOIN profile p "
                 + "ON p.id = j.profile_id WHERE p.email = ?", Integer.class, brokenEmail));
         jdbc.update("UPDATE tbl_categories SET type = 'EXPENSE' WHERE type = 'broken'");
+    }
+
+    @Test
+    void anOlderCopyOfAnAccountCannotUndoANewerChange() throws Exception {
+        String email = newEmail();
+        register(email, "");
+        ProfileEntity first = profileRepository.findByEmail(email).orElseThrow();
+        ProfileEntity older = profileRepository.findByEmail(email).orElseThrow();
+
+        first.setTokenVersion(1);
+        profileRepository.save(first);
+        older.setFullName("Changed from the older copy");
+
+        assertThrows(OptimisticLockingFailureException.class, () -> profileRepository.save(older));
+        assertEquals(1, profileRepository.findByEmail(email).orElseThrow().getTokenVersion());
+    }
+
+    @Test
+    void hugeEmailsAndRequestsAreRefusedQuickly() throws Exception {
+        assertTimeout(Duration.ofSeconds(5), () ->
+                assertEquals(400, register(" ".repeat(60_000) + "!", "").status()));
+        assertEquals(400, login("a".repeat(300) + "@example.com", "secret123").status());
+
+        String huge = "{\"email\":\"" + "a".repeat(70_000) + "\"}";
+        assertEquals(413, call("POST", "/forgot-password", null, huge).status());
+        // sent in pieces, with no length given up front
+        HttpRequest pieces = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0/forgot-password"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(huge.getBytes())))
+                .build();
+        assertEquals(400, client.send(pieces, HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+    @Test
+    void signUpsAndReportEmailsAreLimited() throws Exception {
+        String token = user();
+        for (int i = 0; i < 5; i++) {
+            assertEquals(200, call("POST", "/email/expense-excel", token, null).status());
+        }
+        assertEquals(429, call("POST", "/email/income-excel", token, null).status());
+
+        clearSignUpLimit();
+        for (int i = 0; i < 20; i++) {
+            assertEquals(201, register(newEmail(), "").status());
+        }
+        assertEquals(429, register(newEmail(), "").status());
+    }
+
+    @Test
+    void resettingThePasswordActivatesAnAccountThatNeverWas() throws Exception {
+        String email = newEmail();
+        register(email, "");
+        call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
+        var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)").matcher(mail.getValue());
+        assertTrue(link.find());
+
+        assertEquals(200, call("POST", "/reset-password", null,
+                "{\"token\":\"" + link.group(1) + "\",\"newPassword\":\"newsecret123\"}").status());
+
+        Reply signedIn = login(email, "newsecret123");
+        assertEquals(200, signedIn.status());
+        assertEquals(7, call("GET", "/categories", signedIn.body().get("token").asString(), null).body().size());
     }
 }

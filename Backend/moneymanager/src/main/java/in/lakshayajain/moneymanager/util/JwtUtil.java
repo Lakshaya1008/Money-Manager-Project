@@ -3,14 +3,19 @@ package in.lakshayajain.moneymanager.util;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.Date;
+import java.util.HexFormat;
+import java.util.Set;
 import java.util.function.Function;
 
 @Component
@@ -21,6 +26,19 @@ public class JwtUtil {
 
     @Value("${jwt.expiration.hours:10}")
     private int expirationHours;
+
+    /** SHA-256 of the example secrets once published in this repository: anyone can sign tokens with them. */
+    private static final Set<String> PUBLISHED_SECRETS = Set.of(
+            "5ea034ad6636dda4069080a6abac427cc1dc2f3f26b81a8c014456f4c4167550",
+            "21567762980f2cdd25cca149a9f4bb92cd879a9d3d38e37805fef0e47ced8b29");
+
+    @PostConstruct
+    void refusePublishedSecrets() throws NoSuchAlgorithmException {
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(secret.getBytes(StandardCharsets.UTF_8));
+        if (PUBLISHED_SECRETS.contains(HexFormat.of().formatHex(hash))) {
+            throw new IllegalStateException("JWT_SECRET is a published example. Generate one: openssl rand -base64 32");
+        }
+    }
 
     private SecretKey getSigningKey() {
         byte[] keyBytes = null;

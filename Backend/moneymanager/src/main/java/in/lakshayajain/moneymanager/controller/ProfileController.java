@@ -25,8 +25,9 @@ public class ProfileController {
     private final ClientIp clientIp;
 
     @PostMapping("/register")
-    public ResponseEntity<ProfileDTO> registerProfile(@Valid @RequestBody RegisterRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(profileService.registerProfile(request));
+    public ResponseEntity<ProfileDTO> registerProfile(@Valid @RequestBody RegisterRequest request,
+                                                      HttpServletRequest http) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(profileService.registerProfile(request, clientIp.of(http)));
     }
 
     @GetMapping("/activate")

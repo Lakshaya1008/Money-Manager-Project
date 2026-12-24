@@ -1,5 +1,6 @@
 package in.lakshayajain.moneymanager.controller;
 
+import in.lakshayajain.moneymanager.security.RateLimiter;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
 import in.lakshayajain.moneymanager.service.*;
 import in.lakshayajain.moneymanager.util.EmailLayout;
@@ -25,10 +26,11 @@ public class EmailController {
     private final ExpenseService expenseService;
     private final EmailService emailService;
     private final ProfileService profileService;
+    private final RateLimiter rateLimiter;
 
     @PostMapping("/income-excel")
     public ResponseEntity<Map<String, Object>> emailIncomeExcel() throws IOException {
-        ProfileEntity profile = profileService.getCurrentProfile();
+        ProfileEntity profile = senderWithinLimit();
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         excelService.writeIncomesToExcel(baos, incomeService.getCurrentMonthIncomesForCurrentUser());
         emailService.sendEmailWithAttachment(profile.getEmail(),
@@ -41,7 +43,7 @@ public class EmailController {
 
     @PostMapping("/expense-excel")
     public ResponseEntity<Map<String, Object>> emailExpenseExcel() throws IOException {
-        ProfileEntity profile = profileService.getCurrentProfile();
+        ProfileEntity profile = senderWithinLimit();
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         excelService.writeExpensesToExcel(baos, expenseService.getCurrentMonthExpensesForCurrentUser());
         emailService.sendEmailWithAttachment(
@@ -51,6 +53,15 @@ public class EmailController {
                 baos.toByteArray(),
                 "expenses.xlsx");
         return ResponseEntity.ok(buildSuccessResponse("Expense report sent successfully to " + profile.getEmail()));
+    }
+
+    // All accounts share one daily email allowance.
+    private ProfileEntity senderWithinLimit() {
+        ProfileEntity profile = profileService.getCurrentProfile();
+        if (!rateLimiter.tryAcquire("report-mail:" + profile.getId(), 5)) {
+            throw ProfileService.tooManyRequests();
+        }
+        return profile;
     }
 
     private String attachmentNote(ProfileEntity profile, String what) {

@@ -20,6 +20,10 @@ public class ProfileEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** Stops a save made from an older copy of the row, such as one that would undo a password reset. */
+    @Version
+    private Long version;
+
     private String fullName;
 
     @Column(unique = true)

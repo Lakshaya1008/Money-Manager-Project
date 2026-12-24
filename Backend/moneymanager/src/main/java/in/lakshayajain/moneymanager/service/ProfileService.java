@@ -58,7 +58,10 @@ public class ProfileService {
     @Value("${app.activation.url}")
     private String activationURL;
 
-    public ProfileDTO registerProfile(RegisterRequest request) {
+    public ProfileDTO registerProfile(RegisterRequest request, String ip) {
+        if (!rateLimiter.tryAcquire("mail-ip:" + ip, 20)) {
+            throw tooManyRequests();
+        }
         String email = request.email().toLowerCase().trim();
         if (profileRepository.findByEmail(email).isPresent()) {
             throw new DuplicateResourceException("An account with email '" + email + "' already exists. Please login instead or use a different email.");
@@ -130,6 +133,7 @@ public class ProfileService {
         });
     }
 
+    @Transactional
     public void resetPassword(String token, String newPassword) {
         if (token == null || token.trim().isEmpty()) {
             throw new ValidationException("token", "Reset token is required");
@@ -145,7 +149,12 @@ public class ProfileService {
         profile.setTokenVersion(profile.getTokenVersion() + 1);
         profile.setResetPasswordToken(null);
         profile.setResetPasswordTokenExpiry(null);
+        // The link reached this address, which is all that activation proves.
+        profile.setIsActive(true);
+        profile.setActivationToken(null);
+        profile.setActivationTokenExpiry(null);
         profileRepository.save(profile);
+        createDefaultCategories(profile);
     }
 
     public ProfileDTO updateName(String fullName) {
@@ -292,7 +301,11 @@ public class ProfileService {
         if (email == null || email.trim().isEmpty()) {
             throw new ValidationException("email", "Email is required");
         }
-        return email.toLowerCase().trim();
+        String normalized = email.toLowerCase().trim();
+        if (normalized.length() > 255) {
+            throw new ValidationException("email", "Email is too long");
+        }
+        return normalized;
     }
 
     private static void requireNewPassword(String password) {
@@ -301,7 +314,7 @@ public class ProfileService {
         }
     }
 
-    private static BaseException tooManyRequests() {
+    public static BaseException tooManyRequests() {
         return new BaseException("Too many attempts. Please wait 15 minutes and try again.",
                 HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_ATTEMPTS");
     }
