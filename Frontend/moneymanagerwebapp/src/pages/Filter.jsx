@@ -47,6 +47,20 @@ const Filter = () => {
         loadPage(filters, 0);
     };
 
+    // Day 0 of a month is the last day of the month before it.
+    const ranges = [
+        ["This month", (y, m) => [new Date(y, m, 1), new Date(y, m + 1, 0)]],
+        ["Last month", (y, m) => [new Date(y, m - 1, 1), new Date(y, m, 0)]],
+        ["This year", (y) => [new Date(y, 0, 1), new Date(y, 11, 31)]],
+    ];
+    // Reads today's date on each click, so a tab left open overnight still fills the right period.
+    const setRange = (range) => {
+        const now = new Date();
+        const [from, to] = range(now.getFullYear(), now.getMonth());
+        setStartDate(from.toLocaleDateString("en-CA"));
+        setEndDate(to.toLocaleDateString("en-CA"));
+    };
+
     const parseBlobError = async (error) => {
         if (error.response?.data instanceof Blob) {
             try {
@@ -123,6 +137,18 @@ const Filter = () => {
 
                 <div className="card p-4 mb-4">
                     <h5 className="text-lg font-semibold mb-4">Select the filters</h5>
+                    <div className="flex flex-wrap gap-2 mb-4">
+                        {ranges.map(([label, range]) => (
+                            <button
+                                key={label}
+                                type="button"
+                                onClick={() => setRange(range)}
+                                className="px-3 py-1.5 text-sm border rounded-lg hover:bg-gray-100 cursor-pointer"
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
                     <form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-6 gap-4">
                         <div>
                             <label className="block text-sm font-medium mb-1" htmlFor="type">Type</label>
