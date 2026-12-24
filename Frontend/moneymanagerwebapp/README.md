@@ -8,7 +8,7 @@ Track income and expenses, manage categories, visualize financial trends, and ex
 
 ## 🚀 Live Demo
 
-[money-manager-project-peach.vercel.app](https://money-manager-project-peach.vercel.app)
+[money.lakshayajain.dev](https://money.lakshayajain.dev)
 
 ---
 
