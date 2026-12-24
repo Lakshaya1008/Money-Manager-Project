@@ -47,19 +47,19 @@ const Filter = () => {
         loadPage(filters, 0);
     };
 
-    // Fills both date boxes. Day 0 of a month is the last day of the month before it.
-    const setRange = (from, to) => {
+    // Day 0 of a month is the last day of the month before it.
+    const ranges = [
+        ["This month", (y, m) => [new Date(y, m, 1), new Date(y, m + 1, 0)]],
+        ["Last month", (y, m) => [new Date(y, m - 1, 1), new Date(y, m, 0)]],
+        ["This year", (y) => [new Date(y, 0, 1), new Date(y, 11, 31)]],
+    ];
+    // Reads today's date on each click, so a tab left open overnight still fills the right period.
+    const setRange = (range) => {
+        const now = new Date();
+        const [from, to] = range(now.getFullYear(), now.getMonth());
         setStartDate(from.toLocaleDateString("en-CA"));
         setEndDate(to.toLocaleDateString("en-CA"));
     };
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = now.getMonth();
-    const ranges = [
-        ["This month", new Date(year, month, 1), new Date(year, month + 1, 0)],
-        ["Last month", new Date(year, month - 1, 1), new Date(year, month, 0)],
-        ["This year", new Date(year, 0, 1), new Date(year, 11, 31)],
-    ];
 
     const parseBlobError = async (error) => {
         if (error.response?.data instanceof Blob) {
@@ -138,11 +138,11 @@ const Filter = () => {
                 <div className="card p-4 mb-4">
                     <h5 className="text-lg font-semibold mb-4">Select the filters</h5>
                     <div className="flex flex-wrap gap-2 mb-4">
-                        {ranges.map(([label, from, to]) => (
+                        {ranges.map(([label, range]) => (
                             <button
                                 key={label}
                                 type="button"
-                                onClick={() => setRange(from, to)}
+                                onClick={() => setRange(range)}
                                 className="px-3 py-1.5 text-sm border rounded-lg hover:bg-gray-100 cursor-pointer"
                             >
                                 {label}
