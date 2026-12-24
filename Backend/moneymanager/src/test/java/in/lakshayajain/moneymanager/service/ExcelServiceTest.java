@@ -48,9 +48,9 @@ class ExcelServiceTest {
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
             assertEquals(1, workbook.getNumberOfSheets());
             Sheet sheet = workbook.getSheet("All Transactions");
-            // header, two entries, then income, expense and balance after an empty row
+            // header, two entries, then all income, all expense and overall balance after an empty row
             assertEquals(6, sheet.getPhysicalNumberOfRows());
-            assertEquals("Balance", sheet.getRow(6).getCell(3).getStringCellValue());
+            assertEquals("Overall balance", sheet.getRow(6).getCell(3).getStringCellValue());
             assertEquals(3500.0, sheet.getRow(6).getCell(4).getNumericCellValue());
             // newest first
             assertEquals("Expense", sheet.getRow(1).getCell(1).getStringCellValue());

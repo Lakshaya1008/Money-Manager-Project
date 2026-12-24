@@ -33,7 +33,7 @@ public class ExcelService {
     private static final int MAX_WIDTH = 60;
     private static final int DATE_WIDTH = 14; // "03 Apr 2026", otherwise shown as ########
     private static final int AMOUNT_WIDTH = 18;
-    private static final int TOTAL_LABEL_WIDTH = 14; // "Total expense" in bold
+    private static final int TOTAL_LABEL_WIDTH = 16; // "Overall balance" in bold
 
     // Grouped the Indian way (1,25,000). The conditions follow the value on screen, so filtered totals stay right.
     private static final String RUPEES = "[>=10000000]\"₹\"##\\,##\\,##\\,##0.00;"
@@ -147,9 +147,9 @@ public class ExcelService {
         double income = sum(entries, "Income");
         double expense = sum(entries, "Expense");
         String types = "B2:B" + (entries.size() + 1);
-        total(sheet, styles, row, column, "Total income", "ROUND(SUMIF(" + types + ",\"Income\"," + amounts + "),2)", income);
-        total(sheet, styles, row + 1, column, "Total expense", "ROUND(SUMIF(" + types + ",\"Expense\"," + amounts + "),2)", expense);
-        total(sheet, styles, row + 2, column, "Balance", "ROUND(" + letter + (row + 1) + "-" + letter + (row + 2) + ",2)", round(income - expense));
+        total(sheet, styles, row, column, "All income", "ROUND(SUMIF(" + types + ",\"Income\"," + amounts + "),2)", income);
+        total(sheet, styles, row + 1, column, "All expense", "ROUND(SUMIF(" + types + ",\"Expense\"," + amounts + "),2)", expense);
+        total(sheet, styles, row + 2, column, "Overall balance", "ROUND(" + letter + (row + 1) + "-" + letter + (row + 2) + ",2)", round(income - expense));
     }
 
     private static double sum(List<Entry> entries, String type) {
