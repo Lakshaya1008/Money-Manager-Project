@@ -47,6 +47,20 @@ const Filter = () => {
         loadPage(filters, 0);
     };
 
+    // Fills both date boxes. Day 0 of a month is the last day of the month before it.
+    const setRange = (from, to) => {
+        setStartDate(from.toLocaleDateString("en-CA"));
+        setEndDate(to.toLocaleDateString("en-CA"));
+    };
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const ranges = [
+        ["This month", new Date(year, month, 1), new Date(year, month + 1, 0)],
+        ["Last month", new Date(year, month - 1, 1), new Date(year, month, 0)],
+        ["This year", new Date(year, 0, 1), new Date(year, 11, 31)],
+    ];
+
     const parseBlobError = async (error) => {
         if (error.response?.data instanceof Blob) {
             try {
@@ -123,6 +137,18 @@ const Filter = () => {
 
                 <div className="card p-4 mb-4">
                     <h5 className="text-lg font-semibold mb-4">Select the filters</h5>
+                    <div className="flex flex-wrap gap-2 mb-4">
+                        {ranges.map(([label, from, to]) => (
+                            <button
+                                key={label}
+                                type="button"
+                                onClick={() => setRange(from, to)}
+                                className="px-3 py-1.5 text-sm border rounded-lg hover:bg-gray-100 cursor-pointer"
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
                     <form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-6 gap-4">
                         <div>
                             <label className="block text-sm font-medium mb-1" htmlFor="type">Type</label>
