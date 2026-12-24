@@ -2,6 +2,7 @@ package in.lakshayajain.moneymanager.service;
 
 import in.lakshayajain.moneymanager.dto.ExpenseDTO;
 import in.lakshayajain.moneymanager.dto.IncomeDTO;
+import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -46,7 +47,10 @@ class ExcelServiceTest {
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
             assertEquals(1, workbook.getNumberOfSheets());
             Sheet sheet = workbook.getSheet("All Transactions");
-            assertEquals(3, sheet.getPhysicalNumberOfRows());
+            // header, two entries, then income, expense and balance after an empty row
+            assertEquals(6, sheet.getPhysicalNumberOfRows());
+            assertEquals("Balance", sheet.getRow(6).getCell(3).getStringCellValue());
+            assertEquals(3500.0, sheet.getRow(6).getCell(4).getNumericCellValue());
             // newest first
             assertEquals("Expense", sheet.getRow(1).getCell(1).getStringCellValue());
             assertEquals("Rent", sheet.getRow(1).getCell(2).getStringCellValue());
@@ -63,6 +67,27 @@ class ExcelServiceTest {
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
             assertEquals(1, workbook.getNumberOfSheets());
             assertEquals(1, workbook.getSheet("All Transactions").getPhysicalNumberOfRows());
+        }
+    }
+
+    @Test
+    void amountsAreRupeesGroupedTheIndianWayAndTotalled() throws Exception {
+        List<ExpenseDTO> expenses = java.util.stream.Stream.of("500", "1250000", "12500000")
+                .map(amount -> ExpenseDTO.builder().name("x").categoryName("y").amount(new BigDecimal(amount))
+                        .date(LocalDateTime.of(2026, 2, 5, 8, 30)).build())
+                .toList();
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        excelService.writeExpensesToExcel(output, expenses);
+
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
+            Sheet sheet = workbook.getSheet("Expenses");
+            DataFormatter shown = new DataFormatter();
+            assertEquals("\u20b9500.00", shown.formatCellValue(sheet.getRow(1).getCell(3)));
+            assertEquals("\u20b912,50,000.00", shown.formatCellValue(sheet.getRow(2).getCell(3)));
+            assertEquals("\u20b91,25,00,000.00", shown.formatCellValue(sheet.getRow(3).getCell(3)));
+            assertEquals("Total", sheet.getRow(5).getCell(2).getStringCellValue());
+            assertEquals(13750500.0, sheet.getRow(5).getCell(3).getNumericCellValue());
         }
     }
 }

@@ -1,149 +1,214 @@
 package in.lakshayajain.moneymanager.service;
 
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.CellStyle;
 import in.lakshayajain.moneymanager.dto.ExpenseDTO;
 import in.lakshayajain.moneymanager.dto.IncomeDTO;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.Font;
+import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
-import java.util.stream.IntStream;
+import java.util.Map;
 
 @Service
 public class ExcelService {
 
-    // In 1/256ths of a character: wide enough for "03 Apr 2026", which would otherwise show as ########.
-    private static final int DATE_WIDTH = 14 * 256;
+    // Column widths are counted in characters. Sizing from the fonts would need them installed on the server.
+    private static final int MIN_WIDTH = 8;
+    private static final int MAX_WIDTH = 60;
+    private static final int DATE_WIDTH = 14; // "03 Apr 2026", otherwise shown as ########
+    private static final int AMOUNT_WIDTH = 18;
 
-    // e.g. "03 Apr 2026"
-    private static void setDate(Cell cell, LocalDateTime date, CellStyle style) {
-        if (date == null) {
-            cell.setCellValue("N/A");
-            return;
-        }
-        cell.setCellValue(date.toLocalDate());
-        cell.setCellStyle(style);
-    }
-
-    private static CellStyle dateStyle(Workbook workbook) {
-        CellStyle style = workbook.createCellStyle();
-        style.setDataFormat(workbook.createDataFormat().getFormat("dd mmm yyyy"));
-        return style;
+    private record Entry(LocalDateTime date, String type, String name, String category, double amount) {
     }
 
     public void writeIncomesToExcel(OutputStream httpStream, List<IncomeDTO> incomes) throws IOException {
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        try (Workbook workbook = new XSSFWorkbook()) {
-            Sheet sheet = workbook.createSheet("Incomes");
-            CellStyle dateStyle = dateStyle(workbook);
-            buildHeaderRow(sheet, "S.No", "Name", "Category", "Amount", "Date");
-            sheet.setColumnWidth(4, DATE_WIDTH);
-            IntStream.range(0, incomes.size()).forEach(i -> {
-                IncomeDTO income = incomes.get(i);
-                Row row = sheet.createRow(i + 1);
-                row.createCell(0).setCellValue(i + 1);
-                row.createCell(1).setCellValue(income.getName() != null ? income.getName() : "N/A");
-                row.createCell(2).setCellValue(income.getCategoryName() != null ? income.getCategoryName() : "N/A");
-                row.createCell(3).setCellValue(income.getAmount() != null ? income.getAmount().doubleValue() : 0);
-                setDate(row.createCell(4), income.getDate(), dateStyle);
-            });
-            workbook.write(baos);
-        }
-        httpStream.write(baos.toByteArray());
-        httpStream.flush();
+        write(httpStream, "Incomes", incomes.stream().map(ExcelService::entry).toList(), false);
     }
 
     public void writeExpensesToExcel(OutputStream httpStream, List<ExpenseDTO> expenses) throws IOException {
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        try (Workbook workbook = new XSSFWorkbook()) {
-            Sheet sheet = workbook.createSheet("Expenses");
-            CellStyle dateStyle = dateStyle(workbook);
-            buildHeaderRow(sheet, "S.No", "Name", "Category", "Amount", "Date");
-            sheet.setColumnWidth(4, DATE_WIDTH);
-            IntStream.range(0, expenses.size()).forEach(i -> {
-                ExpenseDTO expense = expenses.get(i);
-                Row row = sheet.createRow(i + 1);
-                row.createCell(0).setCellValue(i + 1);
-                row.createCell(1).setCellValue(expense.getName() != null ? expense.getName() : "N/A");
-                row.createCell(2).setCellValue(expense.getCategoryName() != null ? expense.getCategoryName() : "N/A");
-                row.createCell(3).setCellValue(expense.getAmount() != null ? expense.getAmount().doubleValue() : 0);
-                setDate(row.createCell(4), expense.getDate(), dateStyle);
-            });
-            workbook.write(baos);
-        }
-        httpStream.write(baos.toByteArray());
-        httpStream.flush();
+        write(httpStream, "Expenses", expenses.stream().map(ExcelService::entry).toList(), false);
     }
 
     public void writeFullReportToExcel(OutputStream httpStream, List<IncomeDTO> incomes, List<ExpenseDTO> expenses) throws IOException {
+        List<Entry> entries = new ArrayList<>(incomes.stream().map(ExcelService::entry).toList());
+        entries.addAll(expenses.stream().map(ExcelService::entry).toList());
+        // newest first, entries without a date last
+        entries.sort(Comparator.comparing(Entry::date, Comparator.nullsLast(Comparator.reverseOrder())));
+        write(httpStream, "All Transactions", entries, true);
+    }
 
-        // Combine incomes and expenses into a single list of rows, sorted by date descending
-        record TransactionRow(LocalDateTime date, String type, String name, String category, double amount) {}
+    private static Entry entry(IncomeDTO income) {
+        return entry(income.getDate(), "Income", income.getName(), income.getCategoryName(), income.getAmount());
+    }
 
-        List<TransactionRow> rows = new ArrayList<>();
+    private static Entry entry(ExpenseDTO expense) {
+        return entry(expense.getDate(), "Expense", expense.getName(), expense.getCategoryName(), expense.getAmount());
+    }
 
-        for (IncomeDTO income : incomes) {
-            rows.add(new TransactionRow(
-                    income.getDate(),
-                    "Income",
-                    income.getName() != null ? income.getName() : "N/A",
-                    income.getCategoryName() != null ? income.getCategoryName() : "N/A",
-                    income.getAmount() != null ? income.getAmount().doubleValue() : 0
-            ));
+    private static Entry entry(LocalDateTime date, String type, String name, String category, BigDecimal amount) {
+        return new Entry(date, type, name != null ? name : "N/A", category != null ? category : "N/A",
+                amount != null ? amount.doubleValue() : 0);
+    }
+
+    private static void write(OutputStream httpStream, String sheetName, List<Entry> entries, boolean withType)
+            throws IOException {
+        List<String> headers = new ArrayList<>(List.of("S.No", "Name", "Category", "Amount", "Date"));
+        if (withType) {
+            headers.add(1, "Type");
         }
-
-        for (ExpenseDTO expense : expenses) {
-            rows.add(new TransactionRow(
-                    expense.getDate(),
-                    "Expense",
-                    expense.getName() != null ? expense.getName() : "N/A",
-                    expense.getCategoryName() != null ? expense.getCategoryName() : "N/A",
-                    expense.getAmount() != null ? expense.getAmount().doubleValue() : 0
-            ));
-        }
-
-        // Sort by date descending (newest first), nulls last
-        rows.sort(Comparator.comparing(TransactionRow::date,
-                Comparator.nullsLast(Comparator.reverseOrder())));
+        int amountColumn = headers.indexOf("Amount");
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (Workbook workbook = new XSSFWorkbook()) {
-            Sheet sheet = workbook.createSheet("All Transactions");
-            CellStyle dateStyle = dateStyle(workbook);
-            buildHeaderRow(sheet, "S.No", "Type", "Name", "Category", "Amount", "Date");
-            sheet.setColumnWidth(5, DATE_WIDTH);
+            Sheet sheet = workbook.createSheet(sheetName);
+            Styles styles = new Styles(workbook);
+            int[] widths = headers.stream().mapToInt(h -> Math.max(h.length(), MIN_WIDTH)).toArray();
+            widths[amountColumn] = AMOUNT_WIDTH;
+            widths[headers.indexOf("Date")] = DATE_WIDTH;
 
-            for (int i = 0; i < rows.size(); i++) {
-                TransactionRow tx = rows.get(i);
-                Row row = sheet.createRow(i + 1);
-                row.createCell(0).setCellValue(i + 1);
-                row.createCell(1).setCellValue(tx.type());
-                row.createCell(2).setCellValue(tx.name());
-                row.createCell(3).setCellValue(tx.category());
-                row.createCell(4).setCellValue(tx.amount());
-                setDate(row.createCell(5), tx.date(), dateStyle);
+            Row header = sheet.createRow(0);
+            for (int i = 0; i < headers.size(); i++) {
+                Cell cell = header.createCell(i);
+                cell.setCellValue(headers.get(i));
+                cell.setCellStyle(styles.header);
             }
 
+            for (int i = 0; i < entries.size(); i++) {
+                Entry entry = entries.get(i);
+                Row row = sheet.createRow(i + 1);
+                int column = 0;
+                row.createCell(column++).setCellValue(i + 1);
+                if (withType) {
+                    row.createCell(column++).setCellValue(entry.type());
+                }
+                for (String text : List.of(entry.name(), entry.category())) {
+                    widths[column] = Math.max(widths[column], Math.min(text.length(), MAX_WIDTH));
+                    row.createCell(column++).setCellValue(text);
+                }
+                Cell amount = row.createCell(column++);
+                amount.setCellValue(entry.amount());
+                amount.setCellStyle(styles.rupees(entry.amount()));
+                Cell date = row.createCell(column);
+                if (entry.date() == null) {
+                    date.setCellValue("N/A");
+                } else {
+                    date.setCellValue(entry.date().toLocalDate());
+                    date.setCellStyle(styles.date);
+                }
+            }
+
+            sheet.createFreezePane(0, 1);
+            sheet.setAutoFilter(new CellRangeAddress(0, entries.size(), 0, headers.size() - 1));
+            if (!entries.isEmpty()) {
+                addTotals(sheet, styles, entries, amountColumn, withType);
+            }
+            for (int i = 0; i < widths.length; i++) {
+                sheet.setColumnWidth(i, (widths[i] + 3) * 256);
+            }
+            workbook.getCreationHelper().createFormulaEvaluator().evaluateAll();
             workbook.write(baos);
         }
         httpStream.write(baos.toByteArray());
         httpStream.flush();
     }
 
-    private void buildHeaderRow(Sheet sheet, String... headers) {
-        Row header = sheet.createRow(0);
-        for (int i = 0; i < headers.length; i++) {
-            header.createCell(i).setCellValue(headers[i]);
+    // One empty row keeps the totals out of the filter, so sorting never moves them.
+    private static void addTotals(Sheet sheet, Styles styles, List<Entry> entries, int column, boolean withType) {
+        String letter = String.valueOf((char) ('A' + column));
+        String amounts = letter + "2:" + letter + (entries.size() + 1);
+        int row = entries.size() + 2;
+        if (!withType) {
+            // SUBTOTAL(109) adds only the rows the filter is showing.
+            total(sheet, styles, row, column, "Total", "SUBTOTAL(109," + amounts + ")", sum(entries, null));
+            return;
+        }
+        double income = sum(entries, "Income");
+        double expense = sum(entries, "Expense");
+        String types = "B2:B" + (entries.size() + 1);
+        total(sheet, styles, row, column, "Total income", "SUMIF(" + types + ",\"Income\"," + amounts + ")", income);
+        total(sheet, styles, row + 1, column, "Total expense", "SUMIF(" + types + ",\"Expense\"," + amounts + ")", expense);
+        total(sheet, styles, row + 2, column, "Balance", letter + (row + 1) + "-" + letter + (row + 2), income - expense);
+    }
+
+    private static double sum(List<Entry> entries, String type) {
+        return entries.stream().filter(e -> type == null || e.type().equals(type)).mapToDouble(Entry::amount).sum();
+    }
+
+    private static void total(Sheet sheet, Styles styles, int rowIndex, int column, String label, String formula,
+                              double value) {
+        Row row = sheet.createRow(rowIndex);
+        Cell name = row.createCell(column - 1);
+        name.setCellValue(label);
+        name.setCellStyle(styles.bold);
+        Cell cell = row.createCell(column);
+        cell.setCellFormula(formula);
+        cell.setCellStyle(styles.boldRupees(value));
+    }
+
+    private static final class Styles {
+        private final Workbook workbook;
+        private final Font boldFont;
+        private final CellStyle header;
+        private final CellStyle bold;
+        private final CellStyle date;
+        private final Map<String, CellStyle> money = new HashMap<>();
+
+        private Styles(Workbook workbook) {
+            this.workbook = workbook;
+            boldFont = workbook.createFont();
+            boldFont.setBold(true);
+            bold = workbook.createCellStyle();
+            bold.setFont(boldFont);
+            header = workbook.createCellStyle();
+            header.setFont(boldFont);
+            header.setFillForegroundColor(IndexedColors.PALE_BLUE.getIndex());
+            header.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            date = workbook.createCellStyle();
+            date.setDataFormat(workbook.createDataFormat().getFormat("dd mmm yyyy"));
+        }
+
+        private CellStyle rupees(double value) {
+            return money(format(value), false);
+        }
+
+        private CellStyle boldRupees(double value) {
+            return money(format(value), true);
+        }
+
+        // Grouped the Indian way (1,25,000), which Excel only does with a format chosen by size.
+        private static String format(double value) {
+            double size = Math.abs(value);
+            if (size >= 10_000_000) {
+                return "\"₹\"#\\,##\\,##\\,##0.00";
+            }
+            return size >= 100_000 ? "\"₹\"#\\,##\\,##0.00" : "\"₹\"#,##0.00";
+        }
+
+        private CellStyle money(String format, boolean isBold) {
+            return money.computeIfAbsent(format + isBold, key -> {
+                CellStyle style = workbook.createCellStyle();
+                style.setDataFormat(workbook.createDataFormat().getFormat(format));
+                if (isBold) {
+                    style.setFont(boldFont);
+                }
+                return style;
+            });
         }
     }
 }
