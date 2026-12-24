@@ -576,6 +576,11 @@ class ApiTest {
             }
         }
         verify(emailService, after(1000).times(5)).sendEmail(eq(email), eq("Activate your Money Manager account"), any());
+        String lastSent = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
+        rateLimiter.resetPrefix("activation:");
+        call("POST", "/resend-activation", null, body);
+        assertEquals(lastSent, jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email),
+                "past the limit, the link already in the inbox must keep working");
 
         for (int i = 0; i < 3; i++) {
             rateLimiter.resetPrefix("reset:");
@@ -583,7 +588,21 @@ class ApiTest {
                 assertEquals(200, call("POST", "/forgot-password", null, body).status());
             }
         }
+        ArgumentCaptor<String> mails = ArgumentCaptor.forClass(String.class);
         verify(emailService, after(1000).times(5)).sendEmail(eq(email), eq("Reset your Money Manager password"), any());
+        // captured in a second step: a waiting verify collects the same mails again on every look
+        verify(emailService, times(5))
+                .sendEmail(eq(email), eq("Reset your Money Manager password"), mails.capture());
+        // the four requests past the limit left the last emailed link alone
+        var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)");
+        boolean someEmailedLinkWorks = false;
+        for (String mail : mails.getAllValues()) {
+            var found = link.matcher(mail);
+            assertTrue(found.find());
+            someEmailedLinkWorks |= call("POST", "/reset-password", null,
+                    "{\"token\":\"" + found.group(1) + "\",\"newPassword\":\"newsecret123\"}").status() == 200;
+        }
+        assertTrue(someEmailedLinkWorks);
     }
 
     @Test

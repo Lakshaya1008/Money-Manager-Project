@@ -97,17 +97,21 @@ public class ProfileService {
         }
     }
 
+    // A stranger typing an address into the forms cannot fill its inbox. Asked only when a mail would be
+    // sent, and reset links have their own allowance, so the other forms cannot use it up.
+    private boolean mayMail(String kind, String email) {
+        boolean allowed = rateLimiter.tryAcquireDaily(kind + email, 5);
+        if (!allowed) {
+            log.warn("Daily limit of {} mails to one address reached", kind);
+        }
+        return allowed;
+    }
+
     // Sent after the answer: waiting for the mail server would show which addresses have an account.
     // shortcut: a mail in flight is lost if the server stops; queue it in the database if that matters.
     private void sendLater(ProfileEntity profile, String kind, String subject, String html) {
         String to = profile.getEmail();
         Long id = profile.getId();
-        // A stranger typing this address into the forms cannot fill its inbox. Only mail really sent is
-        // counted, and reset links have their own allowance, so the other forms cannot use it up.
-        if (!rateLimiter.tryAcquireDaily(("reset".equals(kind) ? "to-reset:" : "to:") + to, 5)) {
-            log.warn("Daily email limit for profile {} reached", id);
-            return;
-        }
         mail.execute(() -> {
             try {
                 emailService.sendEmail(to, subject, html);
@@ -127,6 +131,9 @@ public class ProfileService {
     }
 
     private void sendAlreadyRegistered(ProfileEntity profile) {
+        if (!mayMail("to:", profile.getEmail())) {
+            return;
+        }
         sendLater(profile, "sign-up notice", "You already have a Money Manager account",
                 EmailLayout.page(profile.getFullName(), "You already have an account",
                         EmailLayout.paragraph("Someone signed up with this email. Sign in, or use Forgot password if you need to.")
@@ -156,9 +163,16 @@ public class ProfileService {
     }
 
     private void sendActivationLink(ProfileEntity profile) {
+        boolean allowed = mayMail("to:", profile.getEmail());
+        if (!allowed && profile.getId() != null) {
+            return; // changing nothing keeps the link already in the inbox working
+        }
         profile.setActivationToken(UUID.randomUUID().toString());
         profile.setActivationTokenExpiry(LocalDateTime.now().plusHours(24));
         profileRepository.save(profile);
+        if (!allowed) {
+            return;
+        }
         String link = activationURL + "/activate?token=" + profile.getActivationToken();
         sendLater(profile, "activation", "Activate your Money Manager account",
                 // no name: whoever signed up chose it, and the address is not proven to be theirs yet
@@ -175,6 +189,10 @@ public class ProfileService {
             return;
         }
         profileRepository.findByEmail(normalizedEmail).ifPresent(profile -> {
+            // asked before the old link is replaced, so it keeps working when nothing more will be sent
+            if (!mayMail("to-reset:", normalizedEmail)) {
+                return;
+            }
             String token = UUID.randomUUID().toString();
             profile.setResetPasswordToken(sha256(token));
             profile.setResetPasswordTokenExpiry(LocalDateTime.now().plusHours(1));
