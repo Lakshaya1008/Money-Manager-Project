@@ -26,10 +26,15 @@ public class EmailService {
     @Value("${email.use.api:true}")
     private boolean useApiByDefault;
 
+    /** Account mail: activation, password reset and sign-up notices. */
     public void sendEmail(String to, String subject, String body) {
+        sendEmail(EmailKind.ACCOUNT, to, subject, body);
+    }
+
+    public void sendEmail(EmailKind kind, String to, String subject, String body) {
         if (useApiByDefault && brevoEmailService.isConfigured()) {
             try {
-                brevoEmailService.sendEmail(to, subject, body);
+                brevoEmailService.sendEmail(kind, to, subject, body);
                 return;
             } catch (Exception e) {
                 log.warn("Brevo API failed for plain email, falling back to SMTP: {}", e.getMessage());
@@ -39,11 +44,11 @@ public class EmailService {
         sendBySmtp(to, subject, body, null, null);
     }
 
-    public void sendEmailWithAttachment(String to, String subject, String body,
+    public void sendEmailWithAttachment(EmailKind kind, String to, String subject, String body,
                                         byte[] attachment, String filename) {
         if (useApiByDefault && brevoEmailService.isConfigured()) {
             try {
-                brevoEmailService.sendEmailWithAttachment(to, subject, body, attachment, filename);
+                brevoEmailService.sendEmailWithAttachment(kind, to, subject, body, attachment, filename);
                 log.info("Attachment email sent via Brevo API to {}", to);
                 return;
             } catch (Exception e) {

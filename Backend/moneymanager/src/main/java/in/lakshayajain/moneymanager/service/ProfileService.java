@@ -233,6 +233,14 @@ public class ProfileService {
         profileRepository.save(profile);
     }
 
+    /** For an unsubscribe reported by Brevo. An address without an account is ignored. */
+    public void turnEmailsOff(String email) {
+        profileRepository.findByEmail(email.toLowerCase().trim()).ifPresent(profile -> {
+            profile.setEmailsEnabled(false);
+            profileRepository.save(profile);
+        });
+    }
+
     public Map<String, Object> authenticateAndGenerateToken(AuthDTO authDTO, String ip) {
         String email = requireEmail(authDTO.getEmail());
         if (authDTO.getPassword() == null || authDTO.getPassword().trim().isEmpty()) {

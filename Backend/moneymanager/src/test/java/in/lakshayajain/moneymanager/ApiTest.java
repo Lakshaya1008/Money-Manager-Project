@@ -2,6 +2,7 @@ package in.lakshayajain.moneymanager;
 
 import in.lakshayajain.moneymanager.dto.AuthDTO;
 import in.lakshayajain.moneymanager.exception.BaseException;
+import in.lakshayajain.moneymanager.service.EmailKind;
 import in.lakshayajain.moneymanager.service.EmailService;
 import in.lakshayajain.moneymanager.service.ProfileService;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -38,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Calls the real application over HTTP, on a real PostgreSQL built by the Flyway migrations. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "jwt.secret=test-secret-that-is-long-enough-for-hs256-signing",
+        "brevo.webhook.token=test-webhook-token",
         "spring.jpa.hibernate.ddl-auto=validate",
         "app.scheduling.enabled=false"})
 class ApiTest {
@@ -277,7 +279,7 @@ class ApiTest {
         notifications.sendQueuedEmails();
 
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        verify(emailService, times(1)).sendEmailWithAttachment(any(), any(), body.capture(), any(), any());
+        verify(emailService, times(1)).sendEmailWithAttachment(eq(EmailKind.REMINDERS), any(), any(), body.capture(), any(), any());
         assertTrue(body.getValue().contains("&lt;b&gt;tea"));
         assertTrue(body.getValue().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ")
                 .contains("Money in \u20B90 Money out \u20B95 Difference -\u20B95"));
@@ -306,7 +308,8 @@ class ApiTest {
         jdbc.update("UPDATE profile SET emails_enabled = FALSE");
         String token = user();
         long id = call("GET", "/profile", token, null).body().get("id").asLong();
-        doThrow(new RuntimeException("mail server down")).when(emailService).sendEmail(any(), any(), any());
+        doThrow(new RuntimeException("mail server down")).when(emailService)
+                .sendEmail(eq(EmailKind.REMINDERS), any(), any(), any());
 
         notifications.queueReminders();
         notifications.sendQueuedEmails();
@@ -354,5 +357,67 @@ class ApiTest {
         assertEquals(1, jdbc.queryForObject("SELECT attempts FROM email_jobs j JOIN profile p "
                 + "ON p.id = j.profile_id WHERE p.email = ?", Integer.class, brokenEmail));
         jdbc.update("UPDATE tbl_categories SET type = 'EXPENSE' WHERE type = 'broken'");
+    }
+
+    @Test
+    void excelFilesHaveTheirOwnAddress() throws Exception {
+        String token = user();
+
+        call("POST", "/email/income-excel", token, null);
+        call("POST", "/email/expense-excel", token, null);
+
+        verify(emailService, times(2)).sendEmailWithAttachment(eq(EmailKind.REPORTS), any(), any(), any(), any(), any());
+    }
+
+    /** What Brevo sends for one event, with the fields its documentation lists for an unsubscribe. */
+    int brevoEvent(String webhookToken, String event, String email, String label) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0/brevo/events"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("""
+                        {"event":"%s","email":"%s","id":1,"date":"2026-12-26 21:00:00","ts":1798300800,
+                         "message-id":"<1@smtp-relay.mailin.fr>","ts_event":1798300800,"subject":"Daily reminder",
+                         "X-Mailin-custom":%s,"tag":"","ts_epoch":1798300800000,"contact_id":0,"source":"API"}"""
+                        .formatted(event, email, label == null ? null : '"' + label + '"')));
+        if (webhookToken != null) {
+            request.header("X-Webhook-Token", webhookToken);
+        }
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode();
+    }
+
+    @Test
+    void unsubscribingInGmailTurnsTheProfileSettingOff() throws Exception {
+        String token = user();
+        String email = call("GET", "/profile", token, null).body().get("email").asString();
+
+        assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", email.toUpperCase(), "REMINDERS"));
+
+        assertFalse(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", newEmail(), "REMINDERS"),
+                "an address without an account is nothing to complain about");
+    }
+
+    @Test
+    void otherBrevoEventsLeaveRemindersOn() throws Exception {
+        String token = user();
+        String email = call("GET", "/profile", token, null).body().get("email").asString();
+
+        assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", email, "REPORTS"));
+        assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", email, "ACCOUNT"));
+        assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", email, null));
+        assertEquals(204, brevoEvent("test-webhook-token", "delivered", email, "REMINDERS"));
+
+        assertTrue(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+    }
+
+    @Test
+    void aStrangerCannotUnsubscribeSomeoneThroughTheWebhook() throws Exception {
+        String token = user();
+        String email = call("GET", "/profile", token, null).body().get("email").asString();
+
+        assertEquals(401, brevoEvent(null, "unsubscribed", email, "REMINDERS"));
+        assertEquals(401, brevoEvent("", "unsubscribed", email, "REMINDERS"));
+        assertEquals(401, brevoEvent("wrong", "unsubscribed", email, "REMINDERS"));
+
+        assertTrue(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
     }
 }
