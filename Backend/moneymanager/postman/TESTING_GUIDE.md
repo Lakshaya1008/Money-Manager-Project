@@ -117,19 +117,14 @@ Content-Type: application/json
 **Expected Response**:
 ```json
 {
-  "id": 1,
-  "fullName": "John Doe",
-  "email": "johndoe@example.com",
-  "password": null,
-  "profileImageUrl": null,
-  "createdAt": "2026-02-08T14:30:00",
-  "updatedAt": "2026-02-08T14:30:00"
+  "timestamp": "2026-02-14T10:30:00",
+  "message": "Check your email to finish signing up."
 }
 ```
+The answer is the same whether or not the email is already registered; its owner is told by email.
 
 **Common Failure Cases**:
 - **400 Bad Request**: Missing required fields
-- **409 Conflict** (assumed): Email already exists
 - **500 Internal Server Error**: Email service failure
 
 **Verification**:
@@ -142,16 +137,17 @@ Content-Type: application/json
 
 **Test Case**: Activate Account via Token
 
-**URL**: `http://localhost:8081/api/v1.0/activate?token=<ACTIVATION_TOKEN>`
+**URL**: `http://localhost:8081/api/v1.0/activate`
 
-**Method**: `GET`
+**Method**: `POST`
 
-**Headers**: None required
-
-**Request Body**: None
-
-**Required Query Parameters**:
-- `token` (String, received via email)
+**Request Body**:
+```json
+{
+  "token": "<token from the email link>",
+  "password": "<password chosen at sign-up>"
+}
+```
 
 **Expected Status**: `200 OK`
 

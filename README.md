@@ -302,7 +302,7 @@ Frontend starts at `http://localhost:5173`
 |:---:|---|---|
 | `GET` | `/health` | Health check |
 | `POST` | `/register` | Create account |
-| `GET` | `/activate?token=xxx` | Activate account via email |
+| `POST` | `/activate` | Activate with `{token, password}` from the email link |
 | `POST` | `/login` | Login and receive JWT |
 | `POST` | `/forgot-password` | Send password reset email |
 | `POST` | `/reset-password` | Reset password with token |

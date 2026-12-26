@@ -40,6 +40,7 @@ const Login = () => {
             return;
         }
         setError("");
+        setEmail(submittedEmail); // the resend button needs it even when the browser autofilled the box
 
         try {
             const response = await axiosConfig.post(API_ENDPOINTS.LOGIN, {
@@ -53,7 +54,8 @@ const Login = () => {
                 navigate("/dashboard");
             }
         } catch (error) {
-            setNeedsActivation(error.response?.data?.errorCode === "ACCOUNT_NOT_ACTIVATED");
+            // the server does not say whether the account is just not activated yet, so offer the link either way
+            setNeedsActivation(error.response?.status === 401);
             setError(error.response?.data?.message || "Something went wrong. Please try again.");
         } finally {
             setIsLoading(false);
@@ -124,7 +126,7 @@ const Login = () => {
 
                             {needsActivation && (
                                 <button type="button" onClick={resendActivation} className="w-full text-sm text-purple-700 underline cursor-pointer">
-                                    Send a new activation link
+                                    Not activated yet? Send a new activation link
                                 </button>
                             )}
                             <button

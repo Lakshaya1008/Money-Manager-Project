@@ -115,7 +115,7 @@ const Profile = () => {
         setPasswordLoading(true);
         try {
             const response = await axiosConfig.put(API_ENDPOINTS.CHANGE_PASSWORD, { oldPassword, newPassword });
-            if (response.status === 200) {
+            if (response.status === 200 && JSON.parse(localStorage.getItem("user") || "null")?.id === user.id) {
                 // Other devices are signed out; this one continues with the new token.
                 login(user, response.data.token);
                 toast.success("Password changed successfully!");

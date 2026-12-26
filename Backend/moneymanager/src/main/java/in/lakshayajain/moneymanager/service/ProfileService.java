@@ -10,7 +10,6 @@ import java.util.stream.Stream;
 import in.lakshayajain.moneymanager.dto.AuthDTO;
 import in.lakshayajain.moneymanager.dto.ProfileDTO;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
-import in.lakshayajain.moneymanager.exception.DuplicateResourceException;
 import in.lakshayajain.moneymanager.exception.ResourceNotFoundException;
 import in.lakshayajain.moneymanager.exception.UnauthorizedException;
 import in.lakshayajain.moneymanager.exception.ValidationException;
@@ -28,6 +27,8 @@ import in.lakshayajain.moneymanager.exception.BaseException;
 import in.lakshayajain.moneymanager.security.AppUser;
 import in.lakshayajain.moneymanager.security.RateLimiter;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -39,6 +40,8 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 @Service
 @RequiredArgsConstructor
@@ -53,83 +56,163 @@ public class ProfileService {
     private final CategoryRepository categoryRepository;
     private final UnsubscribeTokens unsubscribeTokens;
 
+    private final Executor mail = Executors.newVirtualThreadPerTaskExecutor();
+
     private static final String DUMMY_HASH = "$2a$10$7EqJtq98hPqEX7fNZaFWoOa5gdJ9C9wYxhT6dmLY3o2dQv3qPbG6e";
 
     @Value("${app.activation.url}")
     private String activationURL;
 
-    public ProfileDTO registerProfile(RegisterRequest request) {
+    /** Answers the same whether or not the email is taken; its owner is told by email instead. */
+    public void registerProfile(RegisterRequest request, String ip) {
+        limitMail("register-ip:", ip);
         String email = request.email().toLowerCase().trim();
-        if (profileRepository.findByEmail(email).isPresent()) {
-            throw new DuplicateResourceException("An account with email '" + email + "' already exists. Please login instead or use a different email.");
+        // hashed before the lookup, so both answers take about as long
+        String password = passwordEncoder.encode(request.password());
+        // counted before the lookup, so a taken and a free email stop sending at the same attempt
+        if (!rateLimiter.tryAcquire("signup:" + email, 3)) {
+            return;
         }
-        ProfileEntity newProfile = ProfileEntity.builder()
-                .fullName(request.fullName().trim())
-                .email(email)
-                .password(passwordEncoder.encode(request.password()))
-                .profileImageUrl(request.profileImageUrl())
-                .build();
-        sendActivationLink(newProfile);
-        return toDTO(newProfile);
+        ProfileEntity existing = profileRepository.findByEmail(email).orElse(null);
+        if (existing == null) {
+            try {
+                sendActivationLink(ProfileEntity.builder()
+                        .fullName(request.fullName().trim())
+                        .email(email)
+                        .password(password)
+                        .profileImageUrl(request.profileImageUrl())
+                        .build());
+            } catch (DataIntegrityViolationException e) {
+                // another sign-up for this address got there first: answer the same, not with a conflict
+                log.info("Two sign-ups for one address arrived together");
+            }
+        } else if (Boolean.TRUE.equals(existing.getIsActive())) {
+            sendAlreadyRegistered(existing);
+        } else {
+            // not proven to be anyone's yet: the newest details win, and the link still has to be opened
+            existing.setFullName(request.fullName().trim());
+            existing.setPassword(password);
+            existing.setProfileImageUrl(request.profileImageUrl());
+            sendNewActivationLink(existing);
+        }
+    }
+
+    // A stranger typing an address into the forms cannot fill its inbox. Asked only when a mail would be
+    // sent. Reset links are limited separately, so these forms cannot use up their allowance.
+    private boolean mayMail(String email) {
+        boolean allowed = rateLimiter.tryAcquireDaily("to:" + email, 5);
+        if (!allowed) {
+            log.warn("Daily limit of account mails to one address reached");
+        }
+        return allowed;
+    }
+
+    // Sent after the answer: waiting for the mail server would show which addresses have an account.
+    // shortcut: a mail in flight is lost if the server stops; queue it in the database if that matters.
+    private void sendLater(ProfileEntity profile, String kind, String subject, String html) {
+        String to = profile.getEmail();
+        Long id = profile.getId();
+        mail.execute(() -> {
+            try {
+                emailService.sendEmail(to, subject, html);
+            } catch (Exception e) {
+                log.warn("Failed to send {} email to profile {}: {}", kind, id, e.getMessage());
+            }
+        });
+    }
+
+    private void limitMail(String kind, String ip) {
+        if (!rateLimiter.tryAcquire(kind + ip, 20)) {
+            throw tooManyRequests();
+        }
+        if (!rateLimiter.tryAcquireDaily("mail-day:" + ip, 50)) {
+            throw dailyLimitReached();
+        }
+    }
+
+    private void sendAlreadyRegistered(ProfileEntity profile) {
+        if (!mayMail(profile.getEmail())) {
+            return;
+        }
+        sendLater(profile, "sign-up notice", "You already have a Money Manager account",
+                EmailLayout.page(profile.getFullName(), "You already have an account",
+                        EmailLayout.paragraph("Someone signed up with this email. Sign in, or use Forgot password if you need to.")
+                                + EmailLayout.button("Sign in", activationURL + "/login"),
+                        "If this was not you, ignore this email. Nothing changed."));
+    }
+
+    // Another request changing the row at the same moment must not show up as an error: that would hint the email exists.
+    private void sendNewActivationLink(ProfileEntity profile) {
+        try {
+            sendActivationLink(profile);
+        } catch (OptimisticLockingFailureException e) {
+            log.info("Profile {} changed while a new activation link was being made", profile.getId());
+        }
     }
 
     /** Always succeeds from the caller's point of view, so it does not reveal who has an account. */
     public void resendActivation(String email, String ip) {
         String normalizedEmail = requireEmail(email);
-        if (!rateLimiter.tryAcquire("mail-ip:" + ip, 20)) {
-            throw tooManyRequests();
-        }
+        limitMail("mail-ip:", ip);
         if (!rateLimiter.tryAcquire("activation:" + normalizedEmail, 3)) {
             return;
         }
         profileRepository.findByEmail(normalizedEmail)
                 .filter(profile -> !Boolean.TRUE.equals(profile.getIsActive()))
-                .ifPresent(this::sendActivationLink);
+                .ifPresent(this::sendNewActivationLink);
     }
 
     private void sendActivationLink(ProfileEntity profile) {
+        boolean allowed = mayMail(profile.getEmail());
+        if (!allowed && profile.getId() != null) {
+            return; // changing nothing keeps the link already in the inbox working
+        }
         profile.setActivationToken(UUID.randomUUID().toString());
         profile.setActivationTokenExpiry(LocalDateTime.now().plusHours(24));
         profileRepository.save(profile);
-        String link = activationURL + "/activate?token=" + profile.getActivationToken();
-        try {
-            emailService.sendEmail(profile.getEmail(), "Activate your Money Manager account",
-                    // no name: whoever signed up chose it, and the address is not proven to be theirs yet
-                    EmailLayout.page(null, "Activate your account",
-                            EmailLayout.paragraph("One step left. This link works for 24 hours.")
-                                    + EmailLayout.button("Activate my account", link),
-                            "If you did not sign up for Money Manager, ignore this email."));
-        } catch (Exception emailEx) {
-            log.warn("Failed to send activation email to profile {}: {}", profile.getId(), emailEx.getMessage());
+        if (!allowed) {
+            return;
         }
+        String link = activationURL + "/activate?token=" + profile.getActivationToken();
+        sendLater(profile, "activation", "Activate your Money Manager account",
+                // no name: whoever signed up chose it, and the address is not proven to be theirs yet
+                EmailLayout.page(null, "Activate your account",
+                        EmailLayout.paragraph("One step left. This link works for 24 hours.")
+                                + EmailLayout.button("Activate my account", link),
+                        "If you did not sign up for Money Manager, ignore this email."));
     }
 
     public void forgotPassword(String email, String ip) {
         String normalizedEmail = requireEmail(email);
-        if (!rateLimiter.tryAcquire("mail-ip:" + ip, 20)) {
-            throw tooManyRequests();
-        }
+        limitMail("mail-ip:", ip);
         if (!rateLimiter.tryAcquire("reset:" + normalizedEmail, 3)) {
             return;
         }
         profileRepository.findByEmail(normalizedEmail).ifPresent(profile -> {
+            // Per hour, the life of a link: once refused, the last one mailed still works, so a stranger
+            // asking over and over cannot lock the owner out. Asked before that link would be replaced.
+            if (!rateLimiter.tryAcquireHourly("to-reset:" + normalizedEmail, 3)) {
+                log.warn("Hourly limit of reset mails to profile {} reached", profile.getId());
+                return;
+            }
             String token = UUID.randomUUID().toString();
             profile.setResetPasswordToken(sha256(token));
             profile.setResetPasswordTokenExpiry(LocalDateTime.now().plusHours(1));
-            profileRepository.save(profile);
-            String link = activationURL + "/reset-password?token=" + token;
             try {
-                emailService.sendEmail(normalizedEmail, "Reset your Money Manager password",
-                        EmailLayout.page(Boolean.TRUE.equals(profile.getIsActive()) ? profile.getFullName() : null, "Reset your password",
-                                EmailLayout.paragraph("This link works for 1 hour, and only the newest one works.")
-                                        + EmailLayout.button("Reset my password", link),
-                                "If you did not ask for this, ignore this email. Your password stays the same."));
-            } catch (Exception e) {
-                log.warn("Failed to send reset email to profile {}: {}", profile.getId(), e.getMessage());
+                profileRepository.save(profile);
+            } catch (OptimisticLockingFailureException e) {
+                return; // as above: answer as if nothing happened
             }
+            String link = activationURL + "/reset-password?token=" + token;
+            sendLater(profile, "reset", "Reset your Money Manager password",
+                    EmailLayout.page(Boolean.TRUE.equals(profile.getIsActive()) ? profile.getFullName() : null, "Reset your password",
+                            EmailLayout.paragraph("This link works for 1 hour, and only the newest one works.")
+                                    + EmailLayout.button("Reset my password", link),
+                            "If you did not ask for this, ignore this email. Your password stays the same."));
         });
     }
 
+    @Transactional
     public void resetPassword(String token, String newPassword) {
         if (token == null || token.trim().isEmpty()) {
             throw new ValidationException("token", "Reset token is required");
@@ -145,7 +228,22 @@ public class ProfileService {
         profile.setTokenVersion(profile.getTokenVersion() + 1);
         profile.setResetPasswordToken(null);
         profile.setResetPasswordTokenExpiry(null);
+        // The link reached this address, which is all that activation proves.
+        boolean wasInactive = !Boolean.TRUE.equals(profile.getIsActive());
+        profile.setIsActive(true);
+        profile.setActivationToken(null);
+        profile.setActivationTokenExpiry(null);
+        if (wasInactive) {
+            // whoever signed up chose the photo, and that may not have been the owner of the address
+            profile.setProfileImageUrl(null);
+        }
         profileRepository.save(profile);
+        if (wasInactive) {
+            createDefaultCategories(profile);
+        }
+        // the owner proved who they are, so wrong guesses made by others no longer keep them out
+        rateLimiter.reset("login-email:" + profile.getEmail());
+        rateLimiter.resetPrefix("login:" + profile.getEmail() + "|");
     }
 
     public ProfileDTO updateName(String fullName) {
@@ -165,21 +263,39 @@ public class ProfileService {
         }
         requireNewPassword(newPassword);
         ProfileEntity profile = getCurrentProfile();
+        if (!rateLimiter.tryAcquire("password:" + profile.getId(), 5)) {
+            throw tooManyRequests();
+        }
         if (!passwordEncoder.matches(oldPassword, profile.getPassword())) {
             throw new ValidationException("oldPassword", "Current password is incorrect");
         }
+        rateLimiter.reset("password:" + profile.getId());
         profile.setPassword(passwordEncoder.encode(newPassword));
         profile.setTokenVersion(profile.getTokenVersion() + 1);
+        // a reset link asked for earlier stops working too
+        profile.setResetPasswordToken(null);
+        profile.setResetPasswordTokenExpiry(null);
         profileRepository.save(profile);
         return jwtUtil.generateToken(profile.getEmail(), profile.getTokenVersion());
     }
 
+    /** The password is asked for so that opening the link cannot activate an account somebody else set up. */
     @Transactional
-    public boolean activateProfile(String activationToken) {
+    public boolean activateProfile(String activationToken, String password) {
+        if (activationToken == null || activationToken.isBlank()) {
+            return false;
+        }
         return profileRepository.findByActivationToken(activationToken)
                 .filter(profile -> profile.getActivationTokenExpiry() == null
                         || LocalDateTime.now().isBefore(profile.getActivationTokenExpiry()))
                 .map(profile -> {
+                    if (!rateLimiter.tryAcquire("activate:" + profile.getId(), 5)) {
+                        throw tooManyRequests();
+                    }
+                    if (password == null || !passwordEncoder.matches(password, profile.getPassword())) {
+                        throw new ValidationException("password",
+                                "That password is not right. If you do not know it, use Forgot password.");
+                    }
                     profile.setIsActive(true);
                     profile.setActivationToken(null);
                     profile.setActivationTokenExpiry(null);
@@ -248,12 +364,10 @@ public class ProfileService {
         // An unknown email still costs one password check, so timing does not give it away.
         boolean matches = passwordEncoder.matches(authDTO.getPassword(),
                 profile != null ? profile.getPassword() : DUMMY_HASH);
-        if (profile == null || !matches) {
+        // Not yet activated answers like a wrong password: anything else would let a stranger who just
+        // signed up with an email tell whether it was free.
+        if (profile == null || !matches || !Boolean.TRUE.equals(profile.getIsActive())) {
             throw new AuthenticationException("Email or password is incorrect");
-        }
-        if (!Boolean.TRUE.equals(profile.getIsActive())) {
-            throw new BaseException("Account is not activated. Please use the link in your email, or ask for a new one.",
-                    HttpStatus.FORBIDDEN, "ACCOUNT_NOT_ACTIVATED");
         }
         rateLimiter.reset(attemptKey);
         rateLimiter.reset("login-email:" + email);
@@ -292,7 +406,11 @@ public class ProfileService {
         if (email == null || email.trim().isEmpty()) {
             throw new ValidationException("email", "Email is required");
         }
-        return email.toLowerCase().trim();
+        String normalized = email.toLowerCase().trim();
+        if (normalized.length() > 255) {
+            throw new ValidationException("email", "Email is too long");
+        }
+        return normalized;
     }
 
     private static void requireNewPassword(String password) {
@@ -301,8 +419,13 @@ public class ProfileService {
         }
     }
 
-    private static BaseException tooManyRequests() {
+    public static BaseException tooManyRequests() {
         return new BaseException("Too many attempts. Please wait 15 minutes and try again.",
+                HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_ATTEMPTS");
+    }
+
+    public static BaseException dailyLimitReached() {
+        return new BaseException("Daily email limit reached. Please try again tomorrow.",
                 HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_ATTEMPTS");
     }
 

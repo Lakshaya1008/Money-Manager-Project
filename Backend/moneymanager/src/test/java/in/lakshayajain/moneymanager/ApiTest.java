@@ -2,6 +2,15 @@ package in.lakshayajain.moneymanager;
 
 import in.lakshayajain.moneymanager.dto.AuthDTO;
 import in.lakshayajain.moneymanager.exception.BaseException;
+import in.lakshayajain.moneymanager.entity.ProfileEntity;
+import in.lakshayajain.moneymanager.repository.ProfileRepository;
+import in.lakshayajain.moneymanager.security.RateLimiter;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.dao.OptimisticLockingFailureException;
+import java.io.ByteArrayInputStream;
+import java.time.Duration;
+import java.util.regex.Pattern;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import in.lakshayajain.moneymanager.service.EmailService;
 import in.lakshayajain.moneymanager.service.ProfileService;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -13,6 +22,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,6 +72,18 @@ class ApiTest {
     private final HttpClient client = HttpClient.newHttpClient();
     private final ObjectMapper json = new ObjectMapper();
 
+    @Autowired
+    RateLimiter rateLimiter;
+    @Autowired
+    ProfileRepository profileRepository;
+
+    // Every test signs up from this one address, which would otherwise reach the limit.
+    @BeforeEach
+    void clearSignUpLimit() {
+        rateLimiter.resetPrefix("register-ip:");
+        rateLimiter.resetPrefix("mail-");
+    }
+
     record Reply(int status, JsonNode body) {
     }
 
@@ -89,12 +112,20 @@ class ApiTest {
         return call("POST", "/login", null, "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}");
     }
 
+    Reply activate(String token, String password) throws Exception {
+        return call("POST", "/activate", null, "{\"token\":\"" + token + "\",\"password\":\"" + password + "\"}");
+    }
+
+    long idOf(String email) {
+        return jdbc.queryForObject("SELECT id FROM profile WHERE email = ?", Long.class, email);
+    }
+
     /** Registers, activates and signs in; returns the token. */
     String user() throws Exception {
         String email = newEmail();
         assertEquals(201, register(email, "").status());
         String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
-        assertEquals(200, call("GET", "/activate?token=" + activation, null, null).status());
+        assertEquals(200, activate(activation, "secret123").status());
         return login(email, "secret123").body().get("token").asString();
     }
 
@@ -110,7 +141,8 @@ class ApiTest {
     @Test
     void signingUpWithAnExistingIdCannotTouchThatAccount() throws Exception {
         String victim = newEmail();
-        long id = register(victim, "").body().get("id").asLong();
+        register(victim, "");
+        long id = idOf(victim);
 
         Reply attacker = register(newEmail(), ",\"id\":" + id);
 
@@ -129,7 +161,7 @@ class ApiTest {
         assertEquals(401, unknown.status());
         assertEquals(401, wrongPassword.status());
         assertEquals(unknown.body().get("message"), wrongPassword.body().get("message"));
-        assertEquals(403, login(email, "secret123").status(), "right password, not yet activated");
+        assertEquals(401, login(email, "secret123").status(), "not yet activated looks like a wrong password");
     }
 
     @Test
@@ -172,7 +204,7 @@ class ApiTest {
         jdbc.update("UPDATE profile SET activation_token_expiry = LOCALTIMESTAMP - INTERVAL '1 day' WHERE email = ?", email);
         String token = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
 
-        assertEquals(404, call("GET", "/activate?token=" + token, null, null).status());
+        assertEquals(404, activate(token, "secret123").status());
     }
 
     long category(String token, String type, String name) throws Exception {
@@ -204,8 +236,8 @@ class ApiTest {
         String theirs = user();
         long id = expense(mine, category(mine, "EXPENSE", "Snacks"), "10", null).body().get("id").asLong();
 
-        assertEquals(403, call("PUT", "/expenses/" + id, theirs, "{\"name\":\"hacked\"}").status());
-        assertEquals(403, call("DELETE", "/expenses/" + id, theirs, null).status());
+        assertEquals(404, call("PUT", "/expenses/" + id, theirs, "{\"name\":\"hacked\"}").status());
+        assertEquals(404, call("DELETE", "/expenses/" + id, theirs, null).status());
         assertEquals(0, call("POST", "/filter", theirs, "{\"type\":\"expense\"}").body().size());
     }
 
@@ -297,7 +329,7 @@ class ApiTest {
         call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
 
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        verify(emailService, times(2)).sendEmail(eq(email), any(), body.capture());
+        verify(emailService, timeout(3000).times(2)).sendEmail(eq(email), any(), body.capture());
         body.getAllValues().forEach(html -> assertFalse(html.contains("evil.example")));
     }
 
@@ -354,5 +386,236 @@ class ApiTest {
         assertEquals(1, jdbc.queryForObject("SELECT attempts FROM email_jobs j JOIN profile p "
                 + "ON p.id = j.profile_id WHERE p.email = ?", Integer.class, brokenEmail));
         jdbc.update("UPDATE tbl_categories SET type = 'EXPENSE' WHERE type = 'broken'");
+    }
+
+    @Test
+    void anOlderCopyOfAnAccountCannotUndoANewerChange() throws Exception {
+        String email = newEmail();
+        register(email, "");
+        ProfileEntity first = profileRepository.findByEmail(email).orElseThrow();
+        ProfileEntity older = profileRepository.findByEmail(email).orElseThrow();
+
+        first.setTokenVersion(1);
+        profileRepository.save(first);
+        older.setFullName("Changed from the older copy");
+
+        assertThrows(OptimisticLockingFailureException.class, () -> profileRepository.save(older));
+        assertEquals(1, profileRepository.findByEmail(email).orElseThrow().getTokenVersion());
+    }
+
+    @Test
+    void hugeEmailsAndRequestsAreRefusedQuickly() throws Exception {
+        assertTimeout(Duration.ofSeconds(5), () ->
+                assertEquals(400, register(" ".repeat(60_000) + "!", "").status()));
+        assertEquals(400, login("a".repeat(300) + "@example.com", "secret123").status());
+
+        String huge = "{\"email\":\"" + "a".repeat(70_000) + "\"}";
+        assertEquals(413, call("POST", "/forgot-password", null, huge).status());
+        // sent in pieces, with no length given up front
+        HttpRequest pieces = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0/forgot-password"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(huge.getBytes())))
+                .build();
+        assertEquals(400, client.send(pieces, HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+    @Test
+    void signUpsAndReportEmailsAreLimited() throws Exception {
+        String token = user();
+        for (int i = 0; i < 5; i++) {
+            assertEquals(200, call("POST", "/email/expense-excel", token, null).status());
+        }
+        assertEquals(429, call("POST", "/email/income-excel", token, null).status());
+
+        // five more in a later window reach the day's ten, and the next is refused
+        rateLimiter.resetPrefix("report-mail:");
+        for (int i = 0; i < 5; i++) {
+            assertEquals(200, call("POST", "/email/expense-excel", token, null).status());
+        }
+        rateLimiter.resetPrefix("report-mail:");
+        assertEquals(429, call("POST", "/email/expense-excel", token, null).status());
+
+        clearSignUpLimit();
+        for (int i = 0; i < 20; i++) {
+            assertEquals(201, register(newEmail(), "").status());
+        }
+        assertEquals(429, register(newEmail(), "").status());
+    }
+
+    @Test
+    void resettingThePasswordActivatesAnAccountThatNeverWas() throws Exception {
+        String email = newEmail();
+        register(email, "");
+        call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService, timeout(3000)).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
+        var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)").matcher(mail.getValue());
+        assertTrue(link.find());
+
+        assertEquals(200, call("POST", "/reset-password", null,
+                "{\"token\":\"" + link.group(1) + "\",\"newPassword\":\"newsecret123\"}").status());
+
+        Reply signedIn = login(email, "newsecret123");
+        assertEquals(200, signedIn.status());
+        assertEquals(7, call("GET", "/categories", signedIn.body().get("token").asString(), null).body().size());
+    }
+
+    @Test
+    void signingUpWithATakenEmailLooksTheSameAndTellsTheOwner() throws Exception {
+        String email = newEmail();
+        Reply first = register(email, "");
+        String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
+        activate(activation, "secret123");
+
+        Reply again = register(email, "");
+
+        assertEquals(201, again.status());
+        assertEquals(first.body().get("message"), again.body().get("message"));
+        verify(emailService, timeout(3000)).sendEmail(eq(email), eq("You already have a Money Manager account"), any());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM profile WHERE email = ?", Integer.class, email));
+    }
+
+    @Test
+    void activationNeedsThePasswordChosenAtSignUp() throws Exception {
+        String email = newEmail();
+        register(email, "");
+        String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
+
+        assertEquals(400, activate(activation, "not-the-password").status());
+        assertEquals(401, login(email, "secret123").status());
+        assertEquals(200, activate(activation, "secret123").status());
+    }
+
+    @Test
+    void changingThePasswordCancelsAResetLinkAndLimitsGuesses() throws Exception {
+        String token = user();
+        String email = call("GET", "/profile", token, null).body().get("email").asString();
+        call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
+
+        Reply changed = call("PUT", "/profile/change-password", token,
+                "{\"oldPassword\":\"secret123\",\"newPassword\":\"another123\"}");
+        assertEquals(200, changed.status());
+        assertEquals(null, jdbc.queryForObject("SELECT reset_password_token FROM profile WHERE email = ?", String.class, email));
+
+        String newToken = changed.body().get("token").asString();
+        String wrong = "{\"oldPassword\":\"nope-nope\",\"newPassword\":\"another123\"}";
+        for (int i = 0; i < 5; i++) {
+            assertEquals(400, call("PUT", "/profile/change-password", newToken, wrong).status());
+        }
+        assertEquals(429, call("PUT", "/profile/change-password", newToken, wrong).status());
+    }
+
+    @Test
+    void aPasswordResetEndsALockoutAndLeavesDeletedCategoriesDeleted() throws Exception {
+        String token = user();
+        String email = call("GET", "/profile", token, null).body().get("email").asString();
+        jdbc.update("DELETE FROM tbl_categories WHERE profile_id = ?", idOf(email));
+        for (int i = 0; i < 6; i++) {
+            login(email, "wrong-password");
+        }
+        assertEquals(429, login(email, "secret123").status());
+
+        call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService, timeout(3000)).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
+        var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)").matcher(mail.getValue());
+        assertTrue(link.find());
+        call("POST", "/reset-password", null, "{\"token\":\"" + link.group(1) + "\",\"newPassword\":\"newsecret123\"}");
+
+        Reply signedIn = login(email, "newsecret123");
+        assertEquals(200, signedIn.status());
+        assertEquals(0, call("GET", "/categories", signedIn.body().get("token").asString(), null).body().size());
+    }
+
+    @Test
+    void storedDataPerUserIsCapped() throws Exception {
+        String token = user();
+        long id = call("GET", "/profile", token, null).body().get("id").asLong();
+        jdbc.update("INSERT INTO tbl_categories (profile_id, name, type) SELECT ?, 'c' || n, 'EXPENSE' FROM generate_series(1, 193) n", id);
+
+        assertEquals(400, call("POST", "/categories", token, "{\"name\":\"one too many\",\"type\":\"EXPENSE\"}").status());
+
+        long category = call("GET", "/categories/EXPENSE", token, null).body().get(0).get("id").asLong();
+        jdbc.update("INSERT INTO tbl_expenses (profile_id, category_id, name, amount, date) "
+                + "SELECT ?, ?, 'e', 1, LOCALTIMESTAMP FROM generate_series(1, 10000)", id, category);
+        assertEquals(400, expense(token, category, "5", null).status());
+    }
+
+    @Test
+    void bodiesOfOtherKindsAreNotReadFirst() throws Exception {
+        String huge = "a=" + "a".repeat(70_000);
+        HttpRequest form = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0/forgot-password"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .PUT(HttpRequest.BodyPublishers.ofString(huge))
+                .build();
+        assertEquals(413, client.send(form, HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+    @Test
+    void signingUpAgainBeforeActivatingKeepsTheNewestDetails() throws Exception {
+        String email = newEmail();
+        register(email, "");
+        call("POST", "/register", null,
+                "{\"fullName\":\"New Name\",\"email\":\"" + email + "\",\"password\":\"newer-password\"}");
+        String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
+
+        assertEquals(200, activate(activation, "newer-password").status());
+        assertEquals("New Name", jdbc.queryForObject("SELECT full_name FROM profile WHERE email = ?", String.class, email));
+    }
+
+    @Test
+    void theOtherFormsCannotUseUpThePasswordResetAllowance() throws Exception {
+        String email = newEmail();
+        register(email, "");
+        String body = "{\"email\":\"" + email + "\"}";
+        // more windows than one day's allowance of activation mail
+        for (int i = 0; i < 3; i++) {
+            rateLimiter.resetPrefix("activation:");
+            for (int j = 0; j < 3; j++) {
+                call("POST", "/resend-activation", null, body);
+            }
+        }
+        verify(emailService, after(1000).times(5)).sendEmail(eq(email), eq("Activate your Money Manager account"), any());
+        String lastSent = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
+        rateLimiter.resetPrefix("activation:");
+        call("POST", "/resend-activation", null, body);
+        assertEquals(lastSent, jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email),
+                "past the limit, the link already in the inbox must keep working");
+
+        for (int i = 0; i < 3; i++) {
+            rateLimiter.resetPrefix("reset:");
+            for (int j = 0; j < 3; j++) {
+                assertEquals(200, call("POST", "/forgot-password", null, body).status());
+            }
+        }
+        ArgumentCaptor<String> mails = ArgumentCaptor.forClass(String.class);
+        verify(emailService, after(1000).times(3)).sendEmail(eq(email), eq("Reset your Money Manager password"), any());
+        // captured in a second step: a waiting verify collects the same mails again on every look
+        verify(emailService, times(3))
+                .sendEmail(eq(email), eq("Reset your Money Manager password"), mails.capture());
+        // the six requests past the limit left the last emailed link alone
+        var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)");
+        boolean someEmailedLinkWorks = false;
+        for (String mail : mails.getAllValues()) {
+            var found = link.matcher(mail);
+            assertTrue(found.find());
+            someEmailedLinkWorks |= call("POST", "/reset-password", null,
+                    "{\"token\":\"" + found.group(1) + "\",\"newPassword\":\"newsecret123\"}").status() == 200;
+        }
+        assertTrue(someEmailedLinkWorks);
+    }
+
+    @Test
+    void twoSignUpsAtOnceForOneEmailBothLookNormal() throws Exception {
+        String email = newEmail();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> register(email, "").status());
+            var second = pool.submit(() -> register(email, "").status());
+            assertEquals(201, first.get());
+            assertEquals(201, second.get());
+        } finally {
+            pool.shutdown();
+        }
     }
 }

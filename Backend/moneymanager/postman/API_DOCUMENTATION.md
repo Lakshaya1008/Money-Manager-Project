@@ -34,7 +34,7 @@ Content-Type: application/json
 ### Public Endpoints (No JWT Required)
 - `GET /status` or `GET /health` - Health check
 - `POST /register` - User registration
-- `GET /activate?token=...` - Account activation
+- `POST /activate` - Account activation
 - `POST /login` - User login
 
 ### Protected Endpoints (JWT Required)
@@ -47,7 +47,7 @@ All other endpoints require valid JWT token.
 ### Registration → Activation → Login Flow
 
 1. **Register**: `POST /register` - Creates inactive account, sends activation email
-2. **Activate**: `GET /activate?token=...` - Activates account (click link in email)
+2. **Activate**: `POST /activate` - The email link opens a page that asks for the password
 3. **Login**: `POST /login` - Returns JWT token for authenticated requests
 
 ---
@@ -132,20 +132,24 @@ POST /register
 **Success Response (201)**:
 ```json
 {
-  "id": 1,
-  "fullName": "John Doe",
-  "email": "john@example.com",
-  "profileImageUrl": "https://example.com/avatar.jpg",
-  "createdAt": "2026-02-14T10:30:00.123456",
-  "updatedAt": "2026-02-14T10:30:00.123456"
+  "timestamp": "2026-02-14T10:30:00",
+  "message": "Check your email to finish signing up."
 }
 ```
+The answer is the same whether or not the email is already registered; its owner is told by email.
 
 ---
 
 ### 4.3 Account Activation
 ```
-GET /activate?token={activationToken}
+POST /activate
+```
+**Request Body**:
+```json
+{
+  "token": "<token from the email link>",
+  "password": "<password chosen at sign-up>"
+}
 ```
 **Success Response (200)**:
 ```json

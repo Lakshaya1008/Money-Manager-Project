@@ -50,7 +50,7 @@ Authorization: Bearer <jwt_token>
 | `GET /status` | ❌ No |
 | `GET /health` | ❌ No |
 | `POST /register` | ❌ No |
-| `GET /activate` | ❌ No |
+| `POST /activate` | ❌ No |
 | `POST /login` | ❌ No |
 | All other endpoints | ✅ Yes |
 
@@ -112,16 +112,12 @@ Create a new user account. An activation email will be sent automatically.
 **Success Response (201 Created):**
 ```json
 {
-  "id": 1,
-  "fullName": "John Doe",
-  "email": "john.doe@example.com",
-  "profileImageUrl": null,
-  "createdAt": "2026-02-14T10:30:00",
-  "updatedAt": "2026-02-14T10:30:00"
+  "timestamp": "2026-02-14T10:30:00",
+  "message": "Check your email to finish signing up."
 }
 ```
 
-> ⚠️ **Note:** The `password` field is NOT returned in the response for security.
+> The answer is the same whether or not the email is already registered; its owner is told by email.
 
 **Error Responses:**
 
@@ -169,17 +165,6 @@ Create a new user account. An activation email will be sent automatically.
 }
 ```
 
-*Duplicate Email (409 Conflict):*
-```json
-{
-  "timestamp": "2026-02-14T10:30:00",
-  "status": 409,
-  "error": "Conflict",
-  "errorCode": "DUPLICATE_RESOURCE",
-  "message": "An account with email 'john.doe@example.com' already exists. Please login instead or use a different email."
-}
-```
-
 *Email Service Error (503 Service Unavailable):*
 ```json
 {
@@ -218,14 +203,19 @@ Activate user account via email token. User clicks the link in their email.
 
 | Property | Value |
 |----------|-------|
-| **Method** | `GET` |
-| **URL** | `/activate?token={activation_token}` |
+| **Method** | `POST` |
+| **URL** | `/activate` |
 | **Auth Required** | ❌ No |
 
-**Query Parameters:**
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `token` | string | Yes | UUID activation token from email |
+**Request Body:**
+```json
+{
+  "token": "<token from the email link>",
+  "password": "<password chosen at sign-up>"
+}
+```
+
+A wrong password answers 400, and five wrong ones 429.
 
 **Success Response (200 OK):**
 ```json
@@ -250,11 +240,9 @@ Activate user account via email token. User clicks the link in their email.
 **Frontend Example:**
 ```javascript
 // Typically called when user lands on activation page from email link
-const activateAccount = async (token) => {
+const activateAccount = async (token, password) => {
   try {
-    const response = await axios.get(`${BASE_URL}/activate`, {
-      params: { token }
-    });
+    const response = await axios.post(`${BASE_URL}/activate`, { token, password });
     return { success: true, message: response.data.message };
   } catch (error) {
     return { 
@@ -330,25 +318,14 @@ Authenticate user and receive JWT token.
 }
 ```
 
-*User Not Found (404 Not Found):*
-```json
-{
-  "timestamp": "2026-02-14T10:30:00",
-  "status": 404,
-  "error": "Not Found",
-  "errorCode": "RESOURCE_NOT_FOUND",
-  "message": "No account found with email 'john.doe@example.com'. Please register first."
-}
-```
-
-*Account Not Activated (401 Unauthorized):*
+*Wrong email, wrong password, or not yet activated (401 Unauthorized):*
 ```json
 {
   "timestamp": "2026-02-14T10:30:00",
   "status": 401,
   "error": "Unauthorized",
   "errorCode": "AUTHENTICATION_ERROR",
-  "message": "Account is not activated. Please check your email for the activation link and activate your account before logging in."
+  "message": "Email or password is incorrect"
 }
 ```
 
@@ -1509,11 +1486,10 @@ All error responses follow this structure:
 | `AUTHENTICATION_ERROR` | 401 | Login failed (wrong password, account not activated, etc.) |
 | `VALIDATION_ERROR` | 400 | Input validation failed |
 | `RESOURCE_NOT_FOUND` | 404 | Requested resource not found |
-| `DUPLICATE_RESOURCE` | 409 | Resource already exists (e.g., duplicate email/category name) |
+| `DUPLICATE_RESOURCE` | 409 | Resource already exists (e.g., duplicate category name) |
 | `UNAUTHORIZED_ACTION` | 403 | Not authorized for action (trying to delete another user's data) |
 | `EMAIL_ERROR` | 503 | Email service failed |
 | `INVALID_CREDENTIALS` | 401 | Invalid email or password |
-| `ACCOUNT_NOT_ACTIVATED` | 403 | Account exists but not activated |
 | `ACCOUNT_LOCKED` | 403 | Account is locked |
 | `USER_NOT_FOUND` | 404 | User not found |
 | `MISSING_PARAMETER` | 400 | Required query parameter missing |
@@ -1546,10 +1522,6 @@ axios.interceptors.response.use(
         // Redirect to login
         window.location.href = '/login';
         toast.error('Session expired. Please login again.');
-        break;
-        
-      case 'ACCOUNT_NOT_ACTIVATED':
-        toast.warning('Please activate your account first. Check your email.');
         break;
         
       case 'DUPLICATE_RESOURCE':
@@ -1802,8 +1774,8 @@ export const authService = {
   login: (data: LoginRequest) =>
     apiClient.post<LoginResponse>('/login', data),
 
-  activate: (token: string) =>
-    apiClient.get<SuccessMessage>('/activate', { params: { token } }),
+  activate: (token: string, password: string) =>
+    apiClient.post<SuccessMessage>('/activate', { token, password }),
 
   checkHealth: () =>
     apiClient.get<string>('/health'),
@@ -1944,7 +1916,7 @@ VITE_API_URL=https://money-manager-project-1-6m2s.onrender.com/api/v1.0
 | `GET` | `/status` | ❌ | Health check |
 | `GET` | `/health` | ❌ | Health check |
 | `POST` | `/register` | ❌ | Register new user |
-| `GET` | `/activate?token=` | ❌ | Activate account |
+| `POST` | `/activate` | ❌ | Activate account |
 | `POST` | `/login` | ❌ | Login |
 | `GET` | `/profile` | ✅ | Get current user profile |
 | `GET` | `/categories` | ✅ | Get all categories |

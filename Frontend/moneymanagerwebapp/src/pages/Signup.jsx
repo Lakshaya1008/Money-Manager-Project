@@ -70,7 +70,7 @@ const Signup = () => {
             });
 
             if (response.status === 201) {
-                toast.success("Account created! Please check your email to activate your account.");
+                toast.success("Check your email to finish signing up.");
                 navigate("/login");
             }
         } catch (err) {
