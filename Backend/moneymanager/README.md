@@ -254,6 +254,9 @@ curl http://localhost:8081/api/v1.0/health
 | `BREVO_API_KEY` | ✅ | — | Brevo API key (`xkeysib-...`) from your Brevo dashboard |
 | `BREVO_SENDER_EMAIL` | ✅ | — | Verified sender email in Brevo |
 | `BREVO_SENDER_NAME` | ❌ | `Money Manager` | Display name on outgoing emails |
+| `BREVO_REMINDER_SENDER_EMAIL` | ❌ | `BREVO_SENDER_EMAIL` | Address for daily reminders and reports, so unsubscribing does not block password resets |
+| `BREVO_REPORT_SENDER_EMAIL` | ❌ | `BREVO_SENDER_EMAIL` | Address for the Excel files a user asks for |
+| `BREVO_WEBHOOK_TOKEN` | ❌ | — | Must match the `X-Webhook-Token` header set on the Brevo webhook; empty refuses all calls |
 | `EMAIL_USE_API` | ❌ | `true` (prod) | Must be `true` on Render (SMTP port 587 is blocked) |
 | **Application URLs** ||||
 | `CORS_ALLOWED_ORIGINS` | ✅ | — | Comma-separated frontend origins (e.g. `https://yourapp.com`) |

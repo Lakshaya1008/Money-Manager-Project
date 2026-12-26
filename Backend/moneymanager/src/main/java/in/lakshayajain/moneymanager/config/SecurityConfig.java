@@ -52,6 +52,7 @@ public class SecurityConfig {
                                 "/forgot-password",
                                 "/resend-activation",
                                 "/unsubscribe",
+                                "/brevo/events",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",

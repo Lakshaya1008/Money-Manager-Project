@@ -31,7 +31,7 @@ public class EmailController {
         ProfileEntity profile = profileService.getCurrentProfile();
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         excelService.writeIncomesToExcel(baos, incomeService.getCurrentMonthIncomesForCurrentUser());
-        emailService.sendEmailWithAttachment(profile.getEmail(),
+        emailService.sendEmailWithAttachment(EmailKind.REPORTS, profile.getEmail(),
                 "Your Income Excel Report",
                 attachmentNote(profile, "income"),
                 baos.toByteArray(),
@@ -44,7 +44,7 @@ public class EmailController {
         ProfileEntity profile = profileService.getCurrentProfile();
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         excelService.writeExpensesToExcel(baos, expenseService.getCurrentMonthExpensesForCurrentUser());
-        emailService.sendEmailWithAttachment(
+        emailService.sendEmailWithAttachment(EmailKind.REPORTS,
                 profile.getEmail(),
                 "Your Expense Excel Report",
                 attachmentNote(profile, "expenses"),
