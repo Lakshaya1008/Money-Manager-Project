@@ -62,7 +62,8 @@ public class RateLimiter {
         return attempts != null && attempts <= limit;
     }
 
-    // "to:someone@example.com" is stored as "to:<hash>": readable enough to reset by kind, without the address.
+    // "to:someone@example.com" is stored as "to:<hash>": readable enough to reset by kind, and no address in plain text.
+    // Not a secret: someone reading the table can still test a guessed address against it.
     private static String stored(String key) {
         int colon = key.indexOf(':') + 1;
         try {

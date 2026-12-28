@@ -1,5 +1,6 @@
 package in.lakshayajain.moneymanager.security;
 
+import in.lakshayajain.moneymanager.exception.BaseException;
 import in.lakshayajain.moneymanager.exception.ValidationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -16,12 +17,12 @@ class CaptchaTest {
 
     @Test
     void isOffWithoutASecret() {
-        new Captcha("").check(null, "1.2.3.4");
+        new Captcha("", new RateLimiter(null)).check(null, "1.2.3.4");
     }
 
     @Test
     void letsInOnlyWhatCloudflareAccepts() {
-        Captcha captcha = new Captcha("secret");
+        Captcha captcha = new Captcha("secret", new RateLimiter(null));
         MockRestServiceServer server = MockRestServiceServer
                 .bindTo((RestTemplate) ReflectionTestUtils.getField(captcha, "http")).build();
         String url = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -34,5 +35,14 @@ class CaptchaTest {
         assertThrows(ValidationException.class, () -> captcha.check("any", "1.2.3.4"));
         assertThrows(ValidationException.class, () -> captcha.check(null, "1.2.3.4"));
         server.verify();
+    }
+
+    @Test
+    void stopsAskingCloudflareAfterTooManyTriesFromOneVisitor() {
+        Captcha captcha = new Captcha("secret", new RateLimiter(null));
+        for (int i = 0; i < 30; i++) {
+            assertThrows(ValidationException.class, () -> captcha.check(null, "1.2.3.4"));
+        }
+        assertThrows(BaseException.class, () -> captcha.check("any", "1.2.3.4"), "no call is made any more");
     }
 }

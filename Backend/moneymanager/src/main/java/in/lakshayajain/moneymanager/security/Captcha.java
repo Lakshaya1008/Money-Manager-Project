@@ -1,6 +1,7 @@
 package in.lakshayajain.moneymanager.security;
 
 import in.lakshayajain.moneymanager.exception.ValidationException;
+import in.lakshayajain.moneymanager.service.ProfileService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -19,9 +20,11 @@ public class Captcha {
 
     private final String secret;
     private final RestTemplate http;
+    private final RateLimiter rateLimiter;
 
-    public Captcha(@Value("${turnstile.secret:}") String secret) {
+    public Captcha(@Value("${turnstile.secret:}") String secret, RateLimiter rateLimiter) {
         this.secret = secret;
+        this.rateLimiter = rateLimiter;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(5000);
         factory.setReadTimeout(5000);
@@ -32,17 +35,22 @@ public class Captcha {
         if (secret.isBlank()) {
             return;
         }
+        // counted before asking Cloudflare, so junk tokens cannot make the server call it without end
+        if (!rateLimiter.tryAcquire("captcha:" + ip, 30)) {
+            throw ProfileService.tooManyRequests();
+        }
         if (token != null && !token.isBlank()) {
             MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
             form.add("secret", secret);
             form.add("response", token);
-            form.add("remoteip", ip);
             try {
                 Map<?, ?> answer = http.postForObject(
                         "https://challenges.cloudflare.com/turnstile/v0/siteverify", form, Map.class);
                 if (answer != null && Boolean.TRUE.equals(answer.get("success"))) {
                     return;
                 }
+                // says why: a wrong secret or a domain not on the widget would otherwise refuse everyone silently
+                log.warn("Turnstile refused a token: {}", answer == null ? "no answer" : answer.get("error-codes"));
             } catch (RestClientException e) {
                 log.warn("Could not reach Turnstile: {}", e.getMessage());
             }

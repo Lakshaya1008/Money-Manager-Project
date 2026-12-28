@@ -70,7 +70,7 @@ const Signup = () => {
                 email: submittedEmail.toLowerCase(),
                 password: submittedPassword,
                 profileImageUrl,
-            }, { headers: { "X-Captcha-Token": captcha } });
+            }, captcha ? { headers: { "X-Captcha-Token": captcha } } : undefined);
 
             if (response.status === 201) {
                 toast.success("Check your email to finish signing up.");

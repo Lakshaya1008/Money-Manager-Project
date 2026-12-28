@@ -68,7 +68,7 @@ const Login = () => {
     const resendActivation = async () => {
         try {
             const response = await axiosConfig.post(API_ENDPOINTS.RESEND_ACTIVATION, {email: email.toLowerCase().trim()},
-                {headers: {"X-Captcha-Token": captcha}});
+                captcha ? {headers: {"X-Captcha-Token": captcha}} : undefined);
             toast.success(response.data.message);
             setNeedsActivation(false);
         } catch (err) {

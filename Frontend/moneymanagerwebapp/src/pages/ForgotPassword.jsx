@@ -28,11 +28,11 @@ const ForgotPassword = () => {
         try {
             await axiosConfig.post(API_ENDPOINTS.FORGOT_PASSWORD, {
                 email: email.toLowerCase().trim()
-            }, { headers: { "X-Captcha-Token": captcha } });
+            }, captcha ? { headers: { "X-Captcha-Token": captcha } } : undefined);
             setSubmitted(true);
         } catch (err) {
-            // A refused form (400) says nothing about the email. Anything else still shows success.
-            if (err.response?.status === 400) {
+            // A refused form (400, 429) says nothing about the email. Anything else still shows success.
+            if (err.response?.status === 400 || err.response?.status === 429) {
                 setError(err.response.data?.message || "Please try again.");
             } else {
                 setSubmitted(true);
