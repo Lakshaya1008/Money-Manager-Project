@@ -3,11 +3,13 @@ package in.lakshayajain.moneymanager.security;
 import in.lakshayajain.moneymanager.exception.BaseException;
 import in.lakshayajain.moneymanager.exception.ValidationException;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
@@ -43,6 +45,7 @@ class CaptchaTest {
         for (int i = 0; i < 30; i++) {
             assertThrows(ValidationException.class, () -> captcha.check(null, "1.2.3.4"));
         }
-        assertThrows(BaseException.class, () -> captcha.check("any", "1.2.3.4"), "no call is made any more");
+        BaseException refused = assertThrows(BaseException.class, () -> captcha.check("any", "1.2.3.4"));
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, refused.getStatus(), "no call is made any more");
     }
 }
