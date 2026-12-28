@@ -234,7 +234,8 @@ public class ProfileService {
         profile.setActivationToken(null);
         profile.setActivationTokenExpiry(null);
         if (wasInactive) {
-            // whoever signed up chose the photo, and that may not have been the owner of the address
+            // whoever signed up chose the name and photo, and that may not have been the owner of the address
+            profile.setFullName(profile.getEmail().substring(0, profile.getEmail().indexOf('@')));
             profile.setProfileImageUrl(null);
         }
         profileRepository.save(profile);

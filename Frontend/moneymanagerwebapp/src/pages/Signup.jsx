@@ -10,6 +10,7 @@ import { LoaderCircle } from "lucide-react";
 import ProfilePhotoSelector from "../components/ProfilePhotoSelector.jsx";
 import uploadProfileImage from "../util/uploadProfileImage.js";
 import Header from "../components/Header.jsx";
+import Turnstile from "../components/Turnstile.jsx";
 
 const Signup = () => {
     const [fullName, setFullName] = useState("");
@@ -18,6 +19,8 @@ const Signup = () => {
     const [error, setError] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
     const [profilePhoto, setProfilePhoto] = useState(null);
+    const [captcha, setCaptcha] = useState("");
+    const [attempt, setAttempt] = useState(0); // a new captcha box for every send
     const navigate = useNavigate();
 
     const handleSubmit = async (e) => {
@@ -67,7 +70,7 @@ const Signup = () => {
                 email: submittedEmail.toLowerCase(),
                 password: submittedPassword,
                 profileImageUrl,
-            });
+            }, { headers: { "X-Captcha-Token": captcha } });
 
             if (response.status === 201) {
                 toast.success("Check your email to finish signing up.");
@@ -76,6 +79,7 @@ const Signup = () => {
         } catch (err) {
             setError(err.response?.data?.message || err.message || "Failed to create account. Please try again.");
         } finally {
+            setAttempt((n) => n + 1);
             setIsLoading(false);
         }
     };
@@ -135,6 +139,8 @@ const Signup = () => {
                                     {error}
                                 </p>
                             )}
+
+                            <Turnstile key={attempt} onToken={setCaptcha} />
 
                             <button
                                 disabled={isLoading}

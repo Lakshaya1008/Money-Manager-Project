@@ -618,4 +618,34 @@ class ApiTest {
             pool.shutdown();
         }
     }
+
+    @Test
+    void aDailyAllowanceOutlivesARestartAndHoldsNoAddress() {
+        String email = newEmail();
+        assertTrue(rateLimiter.tryAcquireDaily("to:" + email, 1));
+        // a new limiter has nothing in memory, like the app after a restart
+        assertFalse(new RateLimiter(jdbc).tryAcquireDaily("to:" + email, 1));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM rate_limit WHERE limit_key LIKE ?",
+                Integer.class, "%" + email + "%"));
+        jdbc.update("UPDATE rate_limit SET window_start = window_start - 86400000");
+        assertTrue(rateLimiter.tryAcquireDaily("to:" + email, 1), "a day later the allowance is back");
+    }
+
+    @Test
+    void aResetThatActivatesAnAccountDropsTheNameTypedAtSignUp() throws Exception {
+        String email = newEmail();
+        register(email, "");
+        String body = "{\"email\":\"" + email + "\"}";
+        call("POST", "/forgot-password", null, body);
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService, timeout(5000)).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
+        var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)").matcher(mail.getValue());
+        assertTrue(link.find());
+
+        call("POST", "/reset-password", null, "{\"token\":\"" + link.group(1) + "\",\"newPassword\":\"newsecret123\"}");
+
+        assertEquals(email.substring(0, email.indexOf('@')),
+                jdbc.queryForObject("SELECT full_name FROM profile WHERE email = ?", String.class, email));
+    }
 }
+

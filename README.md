@@ -287,6 +287,7 @@ Frontend starts at `http://localhost:5173`
 |---|:---:|---|
 | `VITE_API_BASE_URL` | ✅ | Backend API URL ending with `/api/v1.0` |
 | `VITE_CLOUDINARY_CLOUD_NAME` | ✅ | Cloudinary cloud name for profile image uploads |
+| `VITE_TURNSTILE_SITE_KEY` | ❌ | Cloudflare Turnstile site key. Set it before the backend's `TURNSTILE_SECRET_KEY`, or sign-up is refused |
 
 > ⚠️ Never commit `.env` files. Both are already in `.gitignore`.
 

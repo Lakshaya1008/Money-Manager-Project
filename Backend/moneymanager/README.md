@@ -256,6 +256,7 @@ curl http://localhost:8081/api/v1.0/health
 | `BREVO_SENDER_NAME` | ❌ | `Money Manager` | Display name on outgoing emails |
 | `EMAIL_USE_API` | ❌ | `true` (prod) | Must be `true` on Render (SMTP port 587 is blocked) |
 | **Application URLs** ||||
+| `TURNSTILE_SECRET_KEY` | ❌ | — | Cloudflare Turnstile secret; turns the check on. Set the frontend site key first |
 | `CORS_ALLOWED_ORIGINS` | ✅ | — | Comma-separated frontend origins (e.g. `https://yourapp.com`) |
 | `FRONTEND_URL` | ✅ | — | Frontend URL used in notification email links |
 | `ACTIVATION_BASE_URL` | ✅ | — | Frontend address, used in account activation and password reset links |

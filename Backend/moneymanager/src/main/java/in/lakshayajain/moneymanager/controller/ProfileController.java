@@ -1,5 +1,6 @@
 package in.lakshayajain.moneymanager.controller;
 
+import in.lakshayajain.moneymanager.security.Captcha;
 import in.lakshayajain.moneymanager.security.ClientIp;
 import in.lakshayajain.moneymanager.dto.AuthDTO;
 import in.lakshayajain.moneymanager.dto.ProfileDTO;
@@ -23,10 +24,13 @@ public class ProfileController {
 
     private final ProfileService profileService;
     private final ClientIp clientIp;
+    private final Captcha captcha;
 
     @PostMapping("/register")
     public ResponseEntity<Map<String, Object>> registerProfile(@Valid @RequestBody RegisterRequest request,
+                                                               @RequestHeader(name = "X-Captcha-Token", required = false) String captchaToken,
                                                                HttpServletRequest http) {
+        captcha.check(captchaToken, clientIp.of(http));
         profileService.registerProfile(request, clientIp.of(http));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());
@@ -78,7 +82,9 @@ public class ProfileController {
 
     @PostMapping("/forgot-password")
     public ResponseEntity<Map<String, Object>> forgotPassword(@RequestBody Map<String, String> body,
+                                                             @RequestHeader(name = "X-Captcha-Token", required = false) String captchaToken,
                                                              HttpServletRequest request) {
+        captcha.check(captchaToken, clientIp.of(request));
         profileService.forgotPassword(body.get("email"), clientIp.of(request));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());
@@ -88,7 +94,9 @@ public class ProfileController {
 
     @PostMapping("/resend-activation")
     public ResponseEntity<Map<String, Object>> resendActivation(@RequestBody Map<String, String> body,
+                                                                @RequestHeader(name = "X-Captcha-Token", required = false) String captchaToken,
                                                                 HttpServletRequest request) {
+        captcha.check(captchaToken, clientIp.of(request));
         profileService.resendActivation(body.get("email"), clientIp.of(request));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());
