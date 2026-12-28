@@ -22,8 +22,8 @@
 
 | | URL |
 |---|---|
-| 🌐 **Frontend** | [money-manager-project-peach.vercel.app](https://money-manager-project-peach.vercel.app) |
-| ⚙️ **Backend API** | [money-manager-project-1-6m2s.onrender.com/api/v1.0](https://money-manager-project-1-6m2s.onrender.com/api/v1.0/health) |
+| 🌐 **Frontend** | [money.lakshayajain.dev](https://money.lakshayajain.dev) |
+| ⚙️ **Backend API** | [api.money.lakshayajain.dev/api/v1.0](https://api.money.lakshayajain.dev/api/v1.0/health) |
 
 > ⚠️ The backend is hosted on Render's free tier and may take 30–60 seconds to wake up from cold start on first request.
 
