@@ -1,5 +1,6 @@
 package in.lakshayajain.moneymanager.controller;
 
+import in.lakshayajain.moneymanager.security.Captcha;
 import in.lakshayajain.moneymanager.security.ClientIp;
 import in.lakshayajain.moneymanager.dto.AuthDTO;
 import in.lakshayajain.moneymanager.dto.ProfileDTO;
@@ -23,24 +24,30 @@ public class ProfileController {
 
     private final ProfileService profileService;
     private final ClientIp clientIp;
+    private final Captcha captcha;
 
     @PostMapping("/register")
-    public ResponseEntity<ProfileDTO> registerProfile(@Valid @RequestBody RegisterRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(profileService.registerProfile(request));
-    }
-
-    @GetMapping("/activate")
-    public ResponseEntity<Map<String, Object>> activateProfile(@RequestParam String token) {
-        boolean isActivated = profileService.activateProfile(token);
+    public ResponseEntity<Map<String, Object>> registerProfile(@Valid @RequestBody RegisterRequest request,
+                                                               @RequestHeader(name = "X-Captcha-Token", required = false) String captchaToken,
+                                                               HttpServletRequest http) {
+        captcha.check(captchaToken, clientIp.of(http));
+        profileService.registerProfile(request, clientIp.of(http));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());
-        if (isActivated) {
-            response.put("status", HttpStatus.OK.value());
-            response.put("message", "Profile activated successfully. You can now login to your account.");
-            return ResponseEntity.ok(response);
-        } else {
+        response.put("message", "Check your email to finish signing up.");
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/activate")
+    public ResponseEntity<Map<String, Object>> activateProfile(@RequestBody Map<String, String> body) {
+        if (!profileService.activateProfile(body.get("token"), body.get("password"))) {
             throw new ResourceNotFoundException("Activation token not found or already used.");
         }
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("timestamp", LocalDateTime.now().toString());
+        response.put("status", HttpStatus.OK.value());
+        response.put("message", "Profile activated successfully. You can now login to your account.");
+        return ResponseEntity.ok(response);
     }
 
     @PostMapping("/login")
@@ -75,7 +82,9 @@ public class ProfileController {
 
     @PostMapping("/forgot-password")
     public ResponseEntity<Map<String, Object>> forgotPassword(@RequestBody Map<String, String> body,
+                                                             @RequestHeader(name = "X-Captcha-Token", required = false) String captchaToken,
                                                              HttpServletRequest request) {
+        captcha.check(captchaToken, clientIp.of(request));
         profileService.forgotPassword(body.get("email"), clientIp.of(request));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());
@@ -85,7 +94,9 @@ public class ProfileController {
 
     @PostMapping("/resend-activation")
     public ResponseEntity<Map<String, Object>> resendActivation(@RequestBody Map<String, String> body,
+                                                                @RequestHeader(name = "X-Captcha-Token", required = false) String captchaToken,
                                                                 HttpServletRequest request) {
+        captcha.check(captchaToken, clientIp.of(request));
         profileService.resendActivation(body.get("email"), clientIp.of(request));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());

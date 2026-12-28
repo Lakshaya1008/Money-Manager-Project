@@ -11,7 +11,6 @@ import in.lakshayajain.moneymanager.entity.CategoryType;
 import in.lakshayajain.moneymanager.entity.IncomeEntity;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
 import in.lakshayajain.moneymanager.exception.ResourceNotFoundException;
-import in.lakshayajain.moneymanager.exception.UnauthorizedException;
 import in.lakshayajain.moneymanager.exception.ValidationException;
 import in.lakshayajain.moneymanager.repository.CategoryRepository;
 import in.lakshayajain.moneymanager.repository.IncomeRepository;
@@ -29,6 +28,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class IncomeService {
 
+    // Downloads and the daily report load a user's entries at once, on a small server.
+    static final int MAX_ENTRIES = 10_000;
+
     private final CategoryRepository categoryRepository;
     private final IncomeRepository incomeRepository;
     private final ProfileService profileService;
@@ -37,6 +39,8 @@ public class IncomeService {
     @Transactional
     public IncomeDTO addIncome(IncomeDTO dto) {
         ProfileEntity profile = profileService.getCurrentProfile();
+        if (incomeRepository.countByProfileId(profile.getId()) >= MAX_ENTRIES)
+            throw new ValidationException("income", "You have reached the limit of " + MAX_ENTRIES + " incomes. Delete some to add more.");
 
         if (dto.getName() == null || dto.getName().trim().isEmpty())
             throw new ValidationException("name", "Income name is required");
@@ -68,7 +72,7 @@ public class IncomeService {
                 .orElseThrow(() -> new ResourceNotFoundException("Income", incomeId));
 
         if (!existing.getProfile().getId().equals(profile.getId()))
-            throw new UnauthorizedException("update", "income");
+            throw new ResourceNotFoundException("Income", incomeId);
 
         if (dto.getName() != null && dto.getName().trim().isEmpty())
             throw new ValidationException("name", "Income name cannot be empty");
@@ -108,7 +112,7 @@ public class IncomeService {
         IncomeEntity entity = incomeRepository.findById(incomeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Income", incomeId));
         if (!entity.getProfile().getId().equals(profile.getId()))
-            throw new UnauthorizedException("delete", "income");
+            throw new ResourceNotFoundException("Income", incomeId);
         incomeRepository.delete(entity);
     }
 

@@ -142,6 +142,12 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Send the request as JSON", "UNSUPPORTED_MEDIA_TYPE");
     }
 
+    @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+    public ResponseEntity<Map<String, Object>> handleStaleSave(Exception ex) {
+        logger.warn("Refused a save made from an older copy: {}", ex.getMessage());
+        return buildErrorResponse(HttpStatus.CONFLICT, "This was just changed somewhere else. Please try again.", "CONFLICT");
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleConflict(DataIntegrityViolationException ex) {
         logger.warn("Database rule refused a change: {}", ex.getMostSpecificCause().getMessage());
