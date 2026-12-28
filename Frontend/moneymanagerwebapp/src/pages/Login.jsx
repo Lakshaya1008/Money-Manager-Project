@@ -9,6 +9,7 @@ import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {AppContext} from "../context/AppContext.jsx";
 import {LoaderCircle} from "lucide-react";
 import Header from "../components/Header.jsx";
+import Turnstile from "../components/Turnstile.jsx";
 
 const Login = () => {
     const [email, setEmail] = useState("");
@@ -16,6 +17,8 @@ const Login = () => {
     const [error, setError] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
     const [needsActivation, setNeedsActivation] = useState(false);
+    const [captcha, setCaptcha] = useState("");
+    const [attempt, setAttempt] = useState(0); // a new captcha box for every send
     const {login} = useContext(AppContext);
     const navigate = useNavigate();
 
@@ -40,6 +43,7 @@ const Login = () => {
             return;
         }
         setError("");
+        setEmail(submittedEmail); // the resend button needs it even when the browser autofilled the box
 
         try {
             const response = await axiosConfig.post(API_ENDPOINTS.LOGIN, {
@@ -53,7 +57,8 @@ const Login = () => {
                 navigate("/dashboard");
             }
         } catch (error) {
-            setNeedsActivation(error.response?.data?.errorCode === "ACCOUNT_NOT_ACTIVATED");
+            // the server does not say whether the account is just not activated yet, so offer the link either way
+            setNeedsActivation(error.response?.status === 401);
             setError(error.response?.data?.message || "Something went wrong. Please try again.");
         } finally {
             setIsLoading(false);
@@ -62,11 +67,14 @@ const Login = () => {
 
     const resendActivation = async () => {
         try {
-            const response = await axiosConfig.post(API_ENDPOINTS.RESEND_ACTIVATION, {email: email.toLowerCase().trim()});
+            const response = await axiosConfig.post(API_ENDPOINTS.RESEND_ACTIVATION, {email: email.toLowerCase().trim()},
+                captcha ? {headers: {"X-Captcha-Token": captcha}} : undefined);
             toast.success(response.data.message);
             setNeedsActivation(false);
         } catch (err) {
             toast.error(err.response?.data?.message || "Could not send the link");
+        } finally {
+            setAttempt((n) => n + 1);
         }
     };
 
@@ -122,9 +130,11 @@ const Login = () => {
                                 </p>
                             )}
 
+                            {needsActivation && <Turnstile key={attempt} onToken={setCaptcha} />}
+
                             {needsActivation && (
                                 <button type="button" onClick={resendActivation} className="w-full text-sm text-purple-700 underline cursor-pointer">
-                                    Send a new activation link
+                                    Not activated yet? Send a new activation link
                                 </button>
                             )}
                             <button

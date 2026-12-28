@@ -12,7 +12,6 @@ import in.lakshayajain.moneymanager.entity.CategoryType;
 import in.lakshayajain.moneymanager.entity.ExpenseEntity;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
 import in.lakshayajain.moneymanager.exception.ResourceNotFoundException;
-import in.lakshayajain.moneymanager.exception.UnauthorizedException;
 import in.lakshayajain.moneymanager.exception.ValidationException;
 import in.lakshayajain.moneymanager.repository.CategoryRepository;
 import in.lakshayajain.moneymanager.repository.ExpenseRepository;
@@ -30,6 +29,9 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ExpenseService {
 
+    // Downloads and the daily report load a user's entries at once, on a small server.
+    static final int MAX_ENTRIES = 10_000;
+
     private final CategoryRepository categoryRepository;
     private final ExpenseRepository expenseRepository;
     private final ProfileService profileService;
@@ -38,6 +40,8 @@ public class ExpenseService {
     @Transactional
     public ExpenseDTO addExpense(ExpenseDTO dto) {
         ProfileEntity profile = profileService.getCurrentProfile();
+        if (expenseRepository.countByProfileId(profile.getId()) >= MAX_ENTRIES)
+            throw new ValidationException("expense", "You have reached the limit of " + MAX_ENTRIES + " expenses. Delete some to add more.");
 
         if (dto.getName() == null || dto.getName().trim().isEmpty())
             throw new ValidationException("name", "Expense name is required");
@@ -75,7 +79,7 @@ public class ExpenseService {
         ExpenseEntity entity = expenseRepository.findById(expenseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Expense", expenseId));
         if (!entity.getProfile().getId().equals(profile.getId()))
-            throw new UnauthorizedException("delete", "expense");
+            throw new ResourceNotFoundException("Expense", expenseId);
         expenseRepository.delete(entity);
     }
 
@@ -153,7 +157,7 @@ public class ExpenseService {
                 .orElseThrow(() -> new ResourceNotFoundException("Expense", expenseId));
 
         if (!existing.getProfile().getId().equals(profile.getId())) {
-            throw new UnauthorizedException("update", "expense");
+            throw new ResourceNotFoundException("Expense", expenseId);
         }
 
         if (dto.getName() != null && dto.getName().trim().isEmpty()) {

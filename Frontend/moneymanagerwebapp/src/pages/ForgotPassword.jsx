@@ -7,12 +7,15 @@ import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {LoaderCircle, MailCheck} from "lucide-react";
 import Header from "../components/Header.jsx";
+import Turnstile from "../components/Turnstile.jsx";
 
 const ForgotPassword = () => {
     const [email, setEmail] = useState("");
     const [error, setError] = useState("");
     const [submitted, setSubmitted] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
+    const [captcha, setCaptcha] = useState("");
+    const [attempt, setAttempt] = useState(0); // a new captcha box for every send
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -25,12 +28,17 @@ const ForgotPassword = () => {
         try {
             await axiosConfig.post(API_ENDPOINTS.FORGOT_PASSWORD, {
                 email: email.toLowerCase().trim()
-            });
+            }, captcha ? { headers: { "X-Captcha-Token": captcha } } : undefined);
             setSubmitted(true);
-        } catch {
-            // Even on error show success — don't reveal if email exists
-            setSubmitted(true);
+        } catch (err) {
+            // A refused form (400, 429) says nothing about the email. Anything else still shows success.
+            if (err.response?.status === 400 || err.response?.status === 429) {
+                setError(err.response.data?.message || "Please try again.");
+            } else {
+                setSubmitted(true);
+            }
         } finally {
+            setAttempt((n) => n + 1);
             setIsLoading(false);
         }
     };
@@ -88,6 +96,8 @@ const ForgotPassword = () => {
                                             {error}
                                         </p>
                                     )}
+
+                                    <Turnstile key={attempt} onToken={setCaptcha} />
 
                                     <button
                                         disabled={isLoading}

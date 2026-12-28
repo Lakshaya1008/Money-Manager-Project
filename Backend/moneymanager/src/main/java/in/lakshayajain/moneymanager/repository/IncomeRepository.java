@@ -38,4 +38,6 @@ public interface IncomeRepository extends JpaRepository<IncomeEntity, Long> {
 
     @Query("SELECT e FROM IncomeEntity e LEFT JOIN FETCH e.category WHERE e.profile.id IN :profileIds AND e.date BETWEEN :startDate AND :endDate ORDER BY e.date")
     List<IncomeEntity> findForProfiles(@Param("profileIds") List<Long> profileIds, @Param("startDate") LocalDateTime startDate, @Param("endDate") LocalDateTime endDate);
+
+    long countByProfileId(Long profileId);
 }

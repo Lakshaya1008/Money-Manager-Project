@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
 public record RegisterRequest(
         @NotBlank(message = "Full name is required") @Size(max = 255) String fullName,
         @NotBlank(message = "Email is required")
-        @Pattern(regexp = "^\\s*([A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})?\\s*$",
+        @Pattern(regexp = "^\\s*+(?:[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\s*+)?$",
                 message = "Invalid email format. Please provide a valid email address.")
         @Size(max = 255) String email,
         @NotBlank(message = "Password is required")

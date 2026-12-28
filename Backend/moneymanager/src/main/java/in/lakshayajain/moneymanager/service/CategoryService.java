@@ -19,6 +19,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CategoryService {
 
+    static final int MAX_CATEGORIES = 200;
+
     private final ProfileService profileService;
     private final CategoryRepository categoryRepository;
 
@@ -35,6 +37,9 @@ public class CategoryService {
         if (!type.equals("INCOME") && !type.equals("EXPENSE"))
             throw new ValidationException("type",
                     "Invalid category type '" + categoryDTO.getType() + "'. Valid types are: INCOME, EXPENSE");
+
+        if (categoryRepository.findByProfileId(profile.getId()).size() >= MAX_CATEGORIES)
+            throw new ValidationException("name", "You have reached the limit of " + MAX_CATEGORIES + " categories.");
 
         categoryDTO.setName(categoryDTO.getName().trim());
         if (categoryRepository.existsByNameIgnoreCaseAndTypeAndProfileId(
