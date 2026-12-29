@@ -2,6 +2,7 @@ package in.lakshayajain.moneymanager;
 
 import in.lakshayajain.moneymanager.dto.AuthDTO;
 import in.lakshayajain.moneymanager.exception.BaseException;
+import in.lakshayajain.moneymanager.exception.EmailException;
 import in.lakshayajain.moneymanager.service.EmailKind;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
 import in.lakshayajain.moneymanager.repository.ProfileRepository;
@@ -727,5 +728,33 @@ class ApiTest {
         assertEquals(email.substring(0, email.indexOf('@')),
                 jdbc.queryForObject("SELECT full_name FROM profile WHERE email = ?", String.class, email));
     }
-}
 
+    Reply switchEmails(String token, boolean on) throws Exception {
+        return call("PUT", "/profile", token, "{\"emailsEnabled\":" + on + "}");
+    }
+
+    @Test
+    void turningEmailsBackOnLiftsBrevosBlockOnce() throws Exception {
+        String token = user();
+        String email = call("GET", "/profile", token, null).body().get("email").asString();
+        brevoEvent("test-webhook-token", "unsubscribed", email, "REMINDERS");
+
+        assertTrue(switchEmails(token, true).body().get("emailsEnabled").asBoolean());
+        switchEmails(token, true);
+        call("PUT", "/profile/update-name", token, "{\"fullName\":\"New Name\"}");
+        switchEmails(token, false);
+
+        verify(emailService, times(1)).unblock(email);
+    }
+
+    @Test
+    void emailsStayOffWhenBrevoCannotLiftItsBlock() throws Exception {
+        String token = user();
+        switchEmails(token, false);
+        doThrow(new EmailException("Could not turn the emails on.")).when(emailService).unblock(any());
+
+        assertEquals(503, switchEmails(token, true).status());
+
+        assertFalse(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+    }
+}

@@ -15,14 +15,18 @@ const Profile = () => {
     useUser();
     const { user, updateUser, login } = useContext(AppContext);
 
+    const [emailsSaving, setEmailsSaving] = useState(false);
     const handleToggleEmails = async (e) => {
         const emailsEnabled = e.target.checked;
+        setEmailsSaving(true);
         try {
             const response = await axiosConfig.put(API_ENDPOINTS.UPDATE_PROFILE, {emailsEnabled});
             updateUser({ ...user, ...response.data });
             toast.success(emailsEnabled ? "Emails turned on" : "Emails turned off");
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to save");
+        } finally {
+            setEmailsSaving(false);
         }
     };
 
@@ -175,11 +179,11 @@ const Profile = () => {
                     </div>
 
                     <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-                        <input type="checkbox" checked={user?.emailsEnabled !== false} onChange={handleToggleEmails} />
+                        <input type="checkbox" checked={user?.emailsEnabled !== false} onChange={handleToggleEmails} disabled={emailsSaving} />
                         Daily reminder and report emails
                     </label>
                     <p className="text-xs text-gray-500">
-                        Used your mail app's "Unsubscribe" button? Turning this on may not bring the emails back.
+                        Not getting them? Turn this off and on again.
                     </p>
                     <button
                         onClick={openPasswordModal}
