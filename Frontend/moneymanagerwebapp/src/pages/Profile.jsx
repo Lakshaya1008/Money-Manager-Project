@@ -179,7 +179,7 @@ const Profile = () => {
                         Daily reminder and report emails
                     </label>
                     <p className="text-xs text-gray-500">
-                        Used your mail app's "Unsubscribe" button? Turning this on may not bring the emails back.
+                        Not getting them? Turn this off and on again.
                     </p>
                     <button
                         onClick={openPasswordModal}

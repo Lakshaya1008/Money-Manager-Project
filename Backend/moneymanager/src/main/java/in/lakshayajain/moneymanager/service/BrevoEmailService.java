@@ -6,8 +6,13 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriUtils;
 
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +22,7 @@ import java.util.Map;
 public class BrevoEmailService {
 
     private static final String BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+    private static final String BREVO_BLOCKED_URL = "https://api.brevo.com/v3/smtp/blockedContacts/";
 
     @Value("${brevo.api.key:}")
     private String apiKey;
@@ -94,6 +100,21 @@ public class BrevoEmailService {
         );
 
         sendToBrevo(payload, to);
+    }
+
+    /** Brevo keeps dropping mail to somebody who unsubscribed in their mail app until it is told to stop. */
+    public void unblock(String email) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("api-key", apiKey);
+        URI address = URI.create(BREVO_BLOCKED_URL + UriUtils.encode(email, StandardCharsets.UTF_8));
+        try {
+            restTemplate.exchange(address, HttpMethod.DELETE, new HttpEntity<>(headers), Void.class);
+        } catch (HttpClientErrorException.NotFound e) {
+            log.debug("Brevo was not blocking this address");
+        } catch (RestClientException e) {
+            log.error("Brevo could not lift a block: {}", e.getMessage());
+            throw new EmailException("Could not turn the emails on. Please try again in a few minutes.");
+        }
     }
 
     private void sendToBrevo(Map<String, Object> payload, String recipient) {

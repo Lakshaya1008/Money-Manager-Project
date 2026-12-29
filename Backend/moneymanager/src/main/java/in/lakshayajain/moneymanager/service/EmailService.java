@@ -59,6 +59,13 @@ public class EmailService {
         sendBySmtp(to, subject, body, attachment, filename);
     }
 
+    /** Lets mail reach somebody again who unsubscribed in their mail app. Only Brevo keeps such a list. */
+    public void unblock(String email) {
+        if (useApiByDefault && brevoEmailService.isConfigured()) {
+            brevoEmailService.unblock(email);
+        }
+    }
+
     private void sendBySmtp(String to, String subject, String body, byte[] attachment, String filename) {
         try {
             MimeMessage message = mailSender.createMimeMessage();

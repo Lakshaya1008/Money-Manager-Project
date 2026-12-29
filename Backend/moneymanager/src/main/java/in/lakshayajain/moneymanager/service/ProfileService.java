@@ -336,6 +336,9 @@ public class ProfileService {
             currentProfile.setProfileImageUrl(profileDTO.getProfileImageUrl());
         }
         if (profileDTO.getEmailsEnabled() != null) {
+            if (profileDTO.getEmailsEnabled() && !currentProfile.isEmailsEnabled()) {
+                emailService.unblock(currentProfile.getEmail()); // first: if this fails, the setting stays off
+            }
             currentProfile.setEmailsEnabled(profileDTO.getEmailsEnabled());
         }
         currentProfile = profileRepository.save(currentProfile);
