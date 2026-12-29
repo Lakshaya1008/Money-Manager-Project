@@ -1,14 +1,13 @@
+import AuthCover from "../components/AuthCover.jsx";
 import toast from "react-hot-toast";
 import {useContext, useState} from "react";
 import {Link, useNavigate} from "react-router";
-import {assets} from "../assets/assets.js";
 import Input from "../components/Input.jsx";
 import {validateEmail} from "../util/validation.js";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {AppContext} from "../context/AppContext.jsx";
 import {LoaderCircle} from "lucide-react";
-import Header from "../components/Header.jsx";
 import Turnstile from "../components/Turnstile.jsx";
 
 const Login = () => {
@@ -79,19 +78,9 @@ const Login = () => {
     };
 
     return (
-        <div className="h-screen w-full flex flex-col">
-            <Header />
-            <div className="flex-grow w-full relative flex items-center justify-center overflow-hidden">
-                <img src={assets.login_bg} alt="Background"
-                     className="absolute inset-0 w-full h-full object-cover filter blur-sm" />
-
-                <div className="relative z-10 w-full max-w-md px-6">
-                    <div className="bg-white bg-opacity-95 backdrop-blur-sm rounded-lg shadow-2xl p-8">
-                        <h3 className="text-2xl font-semibold text-black text-center mb-2">
-                            Welcome Back
-                        </h3>
+        <AuthCover>
                         <p className="text-sm text-slate-700 text-center mb-8">
-                            Please enter your details to login
+                            Open your passbook
                         </p>
 
                         <form onSubmit={handleSubmit} className="space-y-4">
@@ -99,7 +88,7 @@ const Login = () => {
                                 name="email"
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
-                                label="Email Address"
+                                label="Email address"
                                 placeholder="name@example.com"
                                 type="text"
                                 autoComplete="email"
@@ -143,21 +132,18 @@ const Login = () => {
                                 type="submit"
                             >
                                 {isLoading ? (
-                                    <><LoaderCircle className="animate-spin w-5 h-5" /> Logging in...</>
-                                ) : "LOGIN"}
+                                    <><LoaderCircle className="animate-spin w-5 h-5" /> Signing in...</>
+                                ) : "Sign in"}
                             </button>
 
                             <p className="text-sm text-slate-800 text-center mt-6">
                                 Don't have an account?{" "}
                                 <Link to="/signup" className="font-medium text-primary underline hover:text-primary-dark">
-                                    Signup
+                                    Sign up
                                 </Link>
                             </p>
                         </form>
-                    </div>
-                </div>
-            </div>
-        </div>
+        </AuthCover>
     );
 };
 

@@ -23,7 +23,7 @@ const EmojiPickerPopup = ({icon, onSelect}) => {
                         <Image />
                     )}
                 </div>
-                <p>{icon ? "Change icon" : "Pick Icon"}</p>
+                <p>{icon ? "Change icon" : "Pick icon"}</p>
             </div>
 
             {isOpen && (

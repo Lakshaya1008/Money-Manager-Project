@@ -34,7 +34,7 @@ const CustomLineChart = ({ data, color = "#875cf5", gradientId = "chartGradient"
                 <div className="bg-white shadow-md rounded-lg p-2 border border-gray-300">
                     <p className="text-sm font-semibold text-gray-800 mb-2">{label}</p>
                     <hr className="my-1 border-gray-200" />
-                    <p className="text-sm text-gray-700 font-bold mb-2">
+                    <p className="text-sm text-gray-700 font-semibold mb-2">
                         Total: <span className="text-purple-800">&#8377;{addThousandsSeparator(dataPoint.totalAmount)}</span>
                     </p>
                     {categoriesInTooltip.length > 0 && (
@@ -56,7 +56,7 @@ const CustomLineChart = ({ data, color = "#875cf5", gradientId = "chartGradient"
 
     return (
         <div className="bg-white">
-            <ResponsiveContainer width="100%" height={300}>
+            <ResponsiveContainer width="100%" height={220}>
                 <AreaChart data={data}>
                     <defs>
                         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
@@ -68,7 +68,7 @@ const CustomLineChart = ({ data, color = "#875cf5", gradientId = "chartGradient"
                     <XAxis dataKey="month" tick={{ fontSize: 12, fill: "#555" }} stroke="none" />
                     <YAxis tick={{ fontSize: 12, fill: "#555" }} stroke="none" />
                     <Tooltip content={<CustomTooltip />} />
-                    <Area
+                    <Area isAnimationActive={false}
                         type="monotone"
                         dataKey="totalAmount"
                         stroke={color}

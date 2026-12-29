@@ -46,7 +46,7 @@ const EditIncomeForm = ({ income, onSave, categories = [] }) => {
 
             <div className="mb-4">
                 <label htmlFor="editIncomeName" className="block text-sm font-medium text-gray-700 mb-2">
-                    Income Name *
+                    Income name *
                 </label>
                 <input
                     type="text"
@@ -121,7 +121,7 @@ const EditIncomeForm = ({ income, onSave, categories = [] }) => {
                     disabled={saving || categories.length === 0}
                     className="px-6 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                    Save Changes
+                    Save changes
                 </button>
             </div>
         </form>

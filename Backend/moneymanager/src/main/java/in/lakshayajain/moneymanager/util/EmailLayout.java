@@ -6,7 +6,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 /**
- * The one look shared by every email: a bank-blue bar, a white card and a quiet footer.
+ * The one look shared by every email: a bank-blue bar with the round stamp, a white card and a quiet footer.
  * Tables and inline styles only, because mail apps ignore most other CSS.
  */
 public final class EmailLayout {
@@ -33,7 +33,9 @@ public final class EmailLayout {
                 + "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:560px;"
                 + "background:#ffffff;border:1px solid #C9D8E6;" + FONT + "color:#16181D\">"
                 + "<tr><td style=\"background:" + BLUE + ";color:#ffffff;padding:16px 24px;font-size:18px;font-weight:600\">"
-                + "Money Manager</td></tr>"
+                // drawn with CSS: mail apps drop SVG and often block pictures
+                + "<span style=\"display:inline-block;width:30px;height:30px;line-height:30px;margin-right:10px;border:2px solid #ffffff;"
+                + "border-radius:50%;text-align:center;vertical-align:middle\">&#8377;</span>Money Manager</td></tr>"
                 + "<tr><td style=\"padding:24px;font-size:15px;line-height:1.55\">"
                 + "<p style=\"margin:0 0 4px;color:" + MUTED + "\">Hi " + HtmlUtils.htmlEscape(name == null ? "there" : name) + ",</p>"
                 + "<h1 style=\"margin:0 0 16px;font-size:20px;line-height:1.3\">" + HtmlUtils.htmlEscape(heading) + "</h1>"

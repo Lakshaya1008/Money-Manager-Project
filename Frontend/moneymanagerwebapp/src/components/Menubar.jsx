@@ -1,124 +1,67 @@
-import { useContext, useRef, useState, useEffect } from "react";
-import { useNavigate } from "react-router";
-import { AppContext } from "../context/AppContext.jsx";
-import { User, LogOut, ChevronDown, Menu } from "lucide-react";
+import {useContext, useEffect, useState} from "react";
+import {NavLink, useNavigate} from "react-router";
+import {BookOpen, FileSpreadsheet, LogOut, Menu, Tags, User} from "lucide-react";
+import Logo from "./Logo.jsx";
+import {AppContext} from "../context/AppContext.jsx";
 
-// onMenuClick — called when the hamburger is tapped on mobile to open the drawer
-const Menubar = ({ onMenuClick }) => {
-    const { user, clearUser } = useContext(AppContext);
+const LINKS = [["/dashboard", "Passbook", BookOpen], ["/category", "Categories", Tags],
+    ["/filter", "Statements", FileSpreadsheet], ["/profile", "Profile", User]];
+
+// A top bar with a menu button on small screens, a sidebar on wide ones.
+const Menubar = () => {
+    const {user, clearUser} = useContext(AppContext);
     const navigate = useNavigate();
-    const [showDropdown, setShowDropdown] = useState(false);
+    const [showNav, setShowNav] = useState(false);
     const [imgError, setImgError] = useState(false);
-    const dropdownRef = useRef(null);
 
     useEffect(() => { setImgError(false); }, [user?.profileImageUrl]);
-
-    useEffect(() => {
-        const handler = (e) => {
-            if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-                setShowDropdown(false);
-            }
-        };
-        document.addEventListener("mousedown", handler);
-        return () => document.removeEventListener("mousedown", handler);
-    }, []);
 
     const handleLogout = () => {
         clearUser();
         navigate("/login");
     };
 
-    const showAvatar = user?.profileImageUrl && !imgError;
-
     return (
-        <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-gray-100 shadow-sm">
-
-            <div className="flex items-center gap-3">
-                {/* Hamburger — only visible below 1080px, triggers mobile drawer */}
-                <button
-                    onClick={onMenuClick}
-                    className="min-[1081px]:hidden p-1.5 rounded-lg text-gray-600 hover:bg-gray-100 cursor-pointer"
-                    aria-label="Open navigation"
-                >
+        <header className="relative z-40 bg-purple-900 text-white lg:sticky lg:top-0 lg:h-screen lg:flex lg:flex-col">
+            <div className="flex items-center justify-between gap-3 px-3 sm:px-5 py-2 lg:px-4 lg:py-5">
+                <NavLink to="/dashboard" className="flex items-center gap-2 text-lg font-semibold">
+                    <Logo />
+                    <span>Money Manager</span>
+                </NavLink>
+                <button onClick={() => setShowNav((v) => !v)} aria-label="Open navigation" aria-expanded={showNav}
+                        className="lg:hidden p-2.5 cursor-pointer">
                     <Menu size={22} />
                 </button>
-
-                {/* Brand */}
-                <div
-                    className="flex items-center gap-2 cursor-pointer"
-                    onClick={() => navigate("/dashboard")}
-                >
-                    <span className="text-2xl">💰</span>
-                    <span className="text-lg font-bold text-gray-800 hidden sm:block">
-                        Money Manager
-                    </span>
+            </div>
+            <div className={`${showNav ? "pop flex" : "hidden"} absolute left-0 top-full w-full flex-col bg-purple-900
+                             lg:static lg:flex lg:flex-1`}>
+                <nav className="flex flex-col lg:gap-1 lg:px-2">
+                    {LINKS.map(([to, label, Icon]) => (
+                        <NavLink key={to} to={to} onClick={() => setShowNav(false)}
+                                 className={({isActive}) => `flex items-center gap-3 px-4 py-3 lg:py-2 lg:px-3 rounded ${isActive ? "bg-white/15 font-semibold" : "hover:bg-white/10"}`}>
+                            <Icon size={18} strokeWidth={1.5} />
+                            {label}
+                        </NavLink>
+                    ))}
+                </nav>
+                <div className="lg:mt-auto border-t border-white/15 p-4">
+                    <div className="flex items-center gap-3 mb-3">
+                        <div className="w-9 h-9 rounded-full overflow-hidden bg-white/15 flex items-center justify-center shrink-0">
+                            {user?.profileImageUrl && !imgError
+                                ? <img src={user.profileImageUrl} alt="" className="w-full h-full object-cover" onError={() => setImgError(true)} />
+                                : <User size={18} />}
+                        </div>
+                        <div className="min-w-0 text-sm">
+                            <p className="truncate font-semibold">{user?.fullName || "User"}</p>
+                            <p className="truncate text-white/70">{user?.email}</p>
+                        </div>
+                    </div>
+                    <button onClick={handleLogout} className="flex items-center gap-2 text-sm py-2 cursor-pointer hover:underline">
+                        <LogOut size={16} strokeWidth={1.5} /> Sign out
+                    </button>
                 </div>
             </div>
-
-            {/* User menu */}
-            <div className="relative" ref={dropdownRef}>
-                <button
-                    onClick={() => setShowDropdown((v) => !v)}
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl
-                               hover:bg-gray-50 transition-colors duration-150"
-                >
-                    <div className="w-9 h-9 rounded-full overflow-hidden bg-purple-100
-                                    flex items-center justify-center border border-purple-200 shrink-0">
-                        {showAvatar ? (
-                            <img
-                                src={user.profileImageUrl}
-                                alt={user?.fullName || "Profile"}
-                                className="w-full h-full object-cover"
-                                onError={() => setImgError(true)}
-                            />
-                        ) : (
-                            <User size={20} className="text-purple-500" />
-                        )}
-                    </div>
-
-                    <span className="text-sm font-medium text-gray-700 hidden sm:block max-w-[130px] truncate">
-                        {user?.fullName || "User"}
-                    </span>
-
-                    <ChevronDown
-                        size={14}
-                        className={`text-gray-400 transition-transform duration-200 ${
-                            showDropdown ? "rotate-180" : ""
-                        }`}
-                    />
-                </button>
-
-                {showDropdown && (
-                    <div className="absolute right-0 mt-2 w-52 bg-white rounded-xl shadow-lg
-                                    border border-gray-100 py-1 z-50">
-                        <div className="px-4 py-2.5 border-b border-gray-50">
-                            <p className="text-xs font-semibold text-gray-800 truncate">
-                                {user?.fullName}
-                            </p>
-                            <p className="text-xs text-gray-400 truncate">{user?.email}</p>
-                        </div>
-
-                        <button
-                            onClick={() => { setShowDropdown(false); navigate("/profile"); }}
-                            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm
-                                       text-gray-700 hover:bg-gray-50 transition-colors"
-                        >
-                            <User size={15} className="text-gray-400" />
-                            <span>My Profile</span>
-                        </button>
-
-                        <button
-                            onClick={handleLogout}
-                            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm
-                                       text-red-600 hover:bg-red-50 transition-colors"
-                        >
-                            <LogOut size={15} className="text-red-400" />
-                            <span>Logout</span>
-                        </button>
-                    </div>
-                )}
-            </div>
-        </div>
+        </header>
     );
 };
 

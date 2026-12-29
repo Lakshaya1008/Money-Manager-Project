@@ -36,17 +36,17 @@ const Modal = ({ isOpen, onClose, children, title }) => {
                 tabIndex={-1}
                 className="relative p-4 w-full max-w-2xl max-h-[90vh] overflow-y-auto outline-none">
                 {/* Modal header */}
-                <div className="relative bg-white rounded-xl shadow-2xl border border-gray-100">
+                <div className="pop relative bg-white rounded-xl shadow-2xl border border-[#C9D8E6]">
                     {/* Modal content */}
-                    <div className="flex items-center justify-between p-5 md:p-6 border-b border-gray-100 rounded-t-xl">
-                        <h3 id={titleId} className="text-xl font-semibold text-gray-800">
+                    <div className="panel-head rounded-t-xl py-2">
+                        <h3 id={titleId} className="text-lg">
                             {title}
                         </h3>
 
                         <button
                             type="button"
                             aria-label="Close"
-                            className="text-gray-500 bg-gray-50 hover:bg-gray-100 hover:text-gray-700 rounded-lg text-sm w-9 h-9 flex justify-center items-center transition-colors duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+                            className="text-gray-500 bg-white hover:bg-gray-100 hover:text-gray-700 rounded-lg text-sm w-9 h-9 flex justify-center items-center transition-colors duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
                             onClick={onClose}
                         >
                             <X className="w-4 h-4" />

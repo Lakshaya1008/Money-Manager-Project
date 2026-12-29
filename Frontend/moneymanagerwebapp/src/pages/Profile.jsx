@@ -6,14 +6,17 @@ import { AppContext } from "../context/AppContext.jsx";
 import axiosConfig from "../util/axiosConfig.jsx";
 import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
-import { LoaderCircle, Mail, Calendar, User, Lock, Pencil } from "lucide-react";
+import { LoaderCircle, User, Lock } from "lucide-react";
+import { useNavigate } from "react-router";
+import Logo from "../components/Logo.jsx";
 import ProfilePhotoSelector from "../components/ProfilePhotoSelector.jsx";
 import uploadProfileImage from "../util/uploadProfileImage.js";
-import { formatDateFull } from "../util/util.js";
+import { formatDate } from "../util/util.js";
 
 const Profile = () => {
     useUser();
-    const { user, updateUser, login } = useContext(AppContext);
+    const { user, updateUser, login, clearUser } = useContext(AppContext);
+    const navigate = useNavigate();
 
     const [emailsSaving, setEmailsSaving] = useState(false);
     const handleToggleEmails = async (e) => {
@@ -58,7 +61,7 @@ const Profile = () => {
             if (response.status === 200) {
                 updateUser({ ...user, ...response.data });
                 setProfilePhoto(null);
-                toast.success("Profile photo updated!");
+                toast.success("Profile photo updated");
                 closeModal();
             }
         } catch (error) {
@@ -72,7 +75,6 @@ const Profile = () => {
     // FIXED: replaced fragile firstName + lastName split with a single fullName field.
     // The split was breaking single-word names ("Madonna" → lastName required but empty)
     // and multi-part names ("Mary Jane Watson" → lost "Watson" on save).
-    // FIXED: replaced moment(user.createdAt).format("DD MMM YYYY") with formatDateFull()
     // from util.js — eliminates the moment.js dependency on this page.
     const [fullName, setFullName] = useState(user?.fullName || "");
     const [nameLoading, setNameLoading] = useState(false);
@@ -90,7 +92,7 @@ const Profile = () => {
             const response = await axiosConfig.put(API_ENDPOINTS.UPDATE_NAME, { fullName: fullName.trim() });
             if (response.status === 200) {
                 updateUser({ ...user, fullName: fullName.trim() });
-                toast.success("Name updated successfully!");
+                toast.success("Name updated successfully");
                 closeModal();
             }
         } catch (error) {
@@ -122,7 +124,7 @@ const Profile = () => {
             if (response.status === 200 && JSON.parse(localStorage.getItem("user") || "null")?.id === user.id) {
                 // Other devices are signed out; this one continues with the new token.
                 login(user, response.data.token);
-                toast.success("Password changed successfully!");
+                toast.success("Password changed successfully");
                 closeModal();
             }
         } catch (error) {
@@ -136,67 +138,55 @@ const Profile = () => {
 
     return (
         <Dashboard activeMenu="Profile">
-            <div className="my-5 mx-auto max-w-2xl space-y-5">
-                <h2 className="text-2xl font-semibold">My Profile</h2>
-
-                <div className="card flex flex-col items-center gap-4 py-8">
-                    {/* Avatar */}
-                    <div className="relative group cursor-pointer" onClick={() => setModal("photo")}>
-                        <img
-                            src={user?.profileImageUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${user?.fullName}`}
-                            alt="Profile"
-                            className="w-24 h-24 rounded-full object-cover ring-4 ring-purple-100"
-                        />
-                        <div className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                            <Pencil size={18} className="text-white" />
+            <div className="py-5 pb-10">
+                <h1 className="text-2xl font-semibold mb-4">Profile</h1>
+                <div className="grid gap-4 xl:grid-cols-2 items-start">
+                    {/* The first page of the passbook: whose it is. */}
+                    <section className="bg-white border border-purple-600">
+                        <div className="flex items-center gap-4 px-6 py-5 bg-purple-600 text-white">
+                            <Logo className="h-14 w-14" />
+                            <p className="font-semibold text-xl leading-tight">Money Manager<span className="block text-sm font-normal">Passbook</span></p>
                         </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                        <p className="text-xl font-semibold text-gray-800">{user?.fullName}</p>
-                        <button onClick={openNameModal} className="text-gray-400 hover:text-purple-600 transition-colors cursor-pointer" title="Edit name">
-                            <Pencil size={15} />
-                        </button>
-                    </div>
-
-                    <div className="flex flex-wrap justify-center gap-4 w-full mt-1">
-                        <div className="flex items-center gap-2 px-4 py-2.5 bg-gray-50 rounded-lg">
-                            <Mail size={15} className="text-gray-400" />
-                            <div>
-                                <p className="text-xs text-gray-400">Email</p>
-                                <p className="text-sm font-medium text-gray-700">{user?.email}</p>
+                        <div className="flex flex-col sm:flex-row gap-6 p-6">
+                            <div className="flex flex-col items-center gap-2 shrink-0">
+                                <img src={user?.profileImageUrl || `https://api.dicebear.com/7.x/initials/svg?backgroundColor=1D4E89&seed=${user?.fullName}`}
+                                     alt="Your photo" className="w-32 h-40 object-cover border border-[#7D8FA6]" />
+                                <button onClick={() => setModal("photo")} className="text-sm text-purple-700 underline cursor-pointer py-1">Change photo</button>
                             </div>
+                            <dl className="grow min-w-0">
+                                {[["Account holder", user?.fullName], ["Email", user?.email], ["Member since", formatDate(user?.createdAt) || "—"]].map(([term, value]) => (
+                                    <div key={term} className="py-3 border-b border-[#C9D8E6]">
+                                        <dt className="text-[13px] text-gray-600">{term}</dt>
+                                        <dd className="dot text-lg break-words">{value}</dd>
+                                    </div>
+                                ))}
+                            </dl>
                         </div>
-                        <div className="flex items-center gap-2 px-4 py-2.5 bg-gray-50 rounded-lg">
-                            <Calendar size={15} className="text-gray-400" />
-                            <div>
-                                <p className="text-xs text-gray-400">Member Since</p>
-                                <p className="text-sm font-medium text-gray-700">
-                                    {formatDateFull(user?.createdAt)}
-                                </p>
-                            </div>
-                        </div>
-                    </div>
+                    </section>
 
-                    <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-                        <input type="checkbox" checked={user?.emailsEnabled !== false} onChange={handleToggleEmails} disabled={emailsSaving} />
-                        Daily reminder and report emails
-                    </label>
-                    <p className="text-xs text-gray-500">
-                        Not getting them? Turn this off and on again.
-                    </p>
-                    <button
-                        onClick={openPasswordModal}
-                        className="flex items-center gap-2 text-sm text-purple-700 bg-purple-50 border border-purple-100 px-4 py-2 rounded-lg hover:bg-purple-100 transition-colors cursor-pointer mt-1"
-                    >
-                        <Lock size={14} /> Change Password
-                    </button>
+                    <section className="panel">
+                        <h2 className="panel-head">Settings</h2>
+                        {[["Name", "How it shows in your passbook", "Edit name", openNameModal],
+                            ["Password", "Changing it signs out your other devices", "Change password", openPasswordModal],
+                            ["Sign out", "Of this device", "Sign out", () => { clearUser(); navigate("/login"); }]].map(([title, note, action, run]) => (
+                            <div key={title} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 border-b border-[#C9D8E6]">
+                                <div><p className="font-semibold">{title}</p><p className="text-sm text-gray-600">{note}</p></div>
+                                <button onClick={run} className="press border border-purple-600 text-purple-700 rounded px-4 py-2 text-sm font-semibold cursor-pointer">{action}</button>
+                            </div>
+                        ))}
+                        <label className="flex items-center justify-between gap-3 px-4 py-4 cursor-pointer">
+                            <span><span className="block font-semibold">Daily reminder and report emails</span>
+                                <span className="block text-sm text-gray-600">Not getting them? Turn this off and on again.</span></span>
+                            <input type="checkbox" className="w-5 h-5 accent-[#1D4E89] shrink-0" checked={user?.emailsEnabled !== false}
+                                   onChange={handleToggleEmails} disabled={emailsSaving} />
+                        </label>
+                    </section>
                 </div>
             </div>
 
-            {/* Modal: Change Photo */}
+            {/* Modal: Change photo */}
             {modal === "photo" && (
-                <Modal isOpen title="Update Profile Photo" onClose={closeModal}>
+                <Modal isOpen title="Update profile photo" onClose={closeModal}>
                     <form onSubmit={handleSavePhoto} className="space-y-5">
                         <div className="flex justify-center">
                             <ProfilePhotoSelector image={profilePhoto} setImage={setProfilePhoto} currentImageUrl={user?.profileImageUrl} />
@@ -204,19 +194,19 @@ const Profile = () => {
                         <div className="flex justify-end gap-2">
                             <button type="button" onClick={closeModal} className="px-4 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer">Cancel</button>
                             <button type="submit" disabled={!profilePhoto || photoLoading} className={`add-btn px-6 flex items-center gap-2 ${!profilePhoto || photoLoading ? "opacity-50 cursor-not-allowed" : ""}`}>
-                                {photoLoading ? <><LoaderCircle size={15} className="animate-spin" /> Saving...</> : "Save Photo"}
+                                {photoLoading ? <><LoaderCircle size={15} className="animate-spin" /> Saving...</> : "Save photo"}
                             </button>
                         </div>
                     </form>
                 </Modal>
             )}
 
-            {/* Modal: Update Name — single fullName field */}
+            {/* Modal: Update name — single fullName field */}
             {modal === "name" && (
-                <Modal isOpen title="Update Name" onClose={closeModal}>
+                <Modal isOpen title="Update name" onClose={closeModal}>
                     <form onSubmit={handleSaveName} className="space-y-4">
                         <div>
-                            <label className="block text-sm font-medium text-gray-700 mb-1.5">Full Name</label>
+                            <label className="block text-sm font-medium text-gray-700 mb-1.5">Full name</label>
                             <div className="relative">
                                 <User size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                                 <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)}
@@ -226,21 +216,21 @@ const Profile = () => {
                         <div className="flex justify-end gap-2 pt-1">
                             <button type="button" onClick={closeModal} className="px-4 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer">Cancel</button>
                             <button type="submit" disabled={nameLoading} className={`add-btn px-6 flex items-center gap-2 ${nameLoading ? "opacity-60 cursor-not-allowed" : ""}`}>
-                                {nameLoading ? <><LoaderCircle size={15} className="animate-spin" /> Saving...</> : "Save Name"}
+                                {nameLoading ? <><LoaderCircle size={15} className="animate-spin" /> Saving...</> : "Save name"}
                             </button>
                         </div>
                     </form>
                 </Modal>
             )}
 
-            {/* Modal: Change Password */}
+            {/* Modal: Change password */}
             {modal === "password" && (
-                <Modal isOpen title="Change Password" onClose={closeModal}>
+                <Modal isOpen title="Change password" onClose={closeModal}>
                     <form onSubmit={handleChangePassword} className="space-y-4">
                         {[
-                            { label: "Current Password", value: oldPassword, setter: setOldPassword, placeholder: "Your current password" },
-                            { label: "New Password",     value: newPassword, setter: setNewPassword, placeholder: "Min. 6 characters" },
-                            { label: "Confirm New Password", value: confirmPassword, setter: setConfirmPassword, placeholder: "Repeat new password" },
+                            { label: "Current password", value: oldPassword, setter: setOldPassword, placeholder: "Your current password" },
+                            { label: "New password",     value: newPassword, setter: setNewPassword, placeholder: "Min. 6 characters" },
+                            { label: "Confirm new password", value: confirmPassword, setter: setConfirmPassword, placeholder: "Repeat new password" },
                         ].map(({ label, value, setter, placeholder }) => (
                             <div key={label}>
                                 <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
@@ -253,7 +243,7 @@ const Profile = () => {
                         <div className="flex justify-end gap-2 pt-1">
                             <button type="button" onClick={closeModal} className="px-4 py-2 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 cursor-pointer">Cancel</button>
                             <button type="submit" disabled={passwordLoading} className={`add-btn px-6 flex items-center gap-2 ${passwordLoading ? "opacity-60 cursor-not-allowed" : ""}`}>
-                                {passwordLoading ? <><LoaderCircle size={15} className="animate-spin" /> Changing...</> : "Change Password"}
+                                {passwordLoading ? <><LoaderCircle size={15} className="animate-spin" /> Changing...</> : "Change password"}
                             </button>
                         </div>
                     </form>
