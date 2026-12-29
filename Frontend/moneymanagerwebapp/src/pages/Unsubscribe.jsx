@@ -1,3 +1,4 @@
+import AuthCover from "../components/AuthCover.jsx";
 import {useState} from "react";
 import {Link, useSearchParams} from "react-router";
 import axiosConfig from "../util/axiosConfig.jsx";
@@ -23,17 +24,16 @@ const Unsubscribe = () => {
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-            <div className="bg-white rounded-2xl shadow-lg p-10 max-w-md w-full text-center space-y-5">
-                <h2 className="text-xl font-semibold text-gray-800">Reminder and report emails</h2>
+        <AuthCover>
+<div className="text-center space-y-5">
                 {message ? <p className="text-gray-600 text-sm">{message}</p> : (
                     <button type="button" onClick={stop} disabled={busy || !token} className="add-btn w-full">
                         Stop these emails
                     </button>
                 )}
                 <Link to="/login" className="block text-sm text-purple-700 underline">Back to the app</Link>
-            </div>
-        </div>
+</div>
+        </AuthCover>
     );
 };
 

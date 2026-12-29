@@ -1,12 +1,11 @@
 import Dashboard from "../components/Dashboard.jsx";
 import { useUser } from "../hooks/useUser.jsx";
-import { Download, Search } from "lucide-react";
-import { useState } from "react";
+import { Download, Mail, Search } from "lucide-react";
+import { useEffect, useState } from "react";
 import axiosConfig from "../util/axiosConfig.jsx";
 import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
-import TransactionInfoCard from "../components/TransactionInfoCard.jsx";
-import { formatDate } from "../util/util.js";
+import { formatDate, formatMoney } from "../util/util.js";
 
 const Filter = () => {
     useUser();
@@ -17,7 +16,7 @@ const Filter = () => {
     const [endDate, setEndDate] = useState("");
     const [keyword, setKeyword] = useState("");
     const [sortField, setSortField] = useState("date");
-    const [sortOrder, setSortOrder] = useState("asc");
+    const [sortOrder, setSortOrder] = useState("desc");
     const [transactions, setTransactions] = useState([]);
     const [loading, setLoading] = useState(false);
     const [downloadLoading, setDownloadLoading] = useState(false);
@@ -38,6 +37,11 @@ const Filter = () => {
             setLoading(false);
         }
     };
+
+    // The page opens on the latest income instead of an empty box.
+    useEffect(() => {
+        loadPage({type: "income", keyword: "", sortField: "date", sortOrder: "desc"}, 0);
+    }, []);
 
     const handleSearch = (e) => {
         e.preventDefault();
@@ -70,6 +74,29 @@ const Filter = () => {
         return error.response?.data?.message || "Failed to download report";
     };
 
+    const report = async (kind, byEmail) => {
+        try {
+            if (byEmail) {
+                await axiosConfig.post(kind === "income" ? API_ENDPOINTS.EMAIL_INCOME_EXCEL : API_ENDPOINTS.EMAIL_EXPENSE_EXCEL);
+                toast.success("Report sent to your email");
+                return;
+            }
+            const url = kind === "income" ? API_ENDPOINTS.DOWNLOAD_INCOME_EXCEL : API_ENDPOINTS.DOWNLOAD_EXPENSE_EXCEL;
+            const {data: blob} = await axiosConfig.get(url, {responseType: "blob"});
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = `${kind}_report.xlsx`;
+            link.click();
+            URL.revokeObjectURL(link.href);
+        } catch (error) {
+            toast.error(await parseBlobError(error));
+        }
+    };
+
+    const total = transactions.reduce((paise, t) => paise + Math.round(t.amount * 100), 0) / 100;
+    const field = "field w-full";
+    const label = "block text-sm font-medium mb-1";
+
     const handleDownloadFiltered = async () => {
         setDownloadLoading(true);
         try {
@@ -87,7 +114,7 @@ const Filter = () => {
             link.click();
             link.remove();
             window.URL.revokeObjectURL(url);
-            toast.success("Filtered results downloaded!");
+            toast.success("Filtered results downloaded");
         } catch (error) {
             toast.error(await parseBlobError(error));
         } finally {
@@ -112,7 +139,7 @@ const Filter = () => {
             link.click();
             link.remove();
             window.URL.revokeObjectURL(url);
-            toast.success("Full report downloaded!");
+            toast.success("Full report downloaded");
         } catch (error) {
             toast.error(await parseBlobError(error));
         } finally {
@@ -122,118 +149,128 @@ const Filter = () => {
 
     return (
         <Dashboard activeMenu="Filters">
-            <div className="my-5 mx-auto">
-                <div className="flex justify-between items-center mb-4">
-                    <h2 className="text-2xl font-semibold">Filter Transactions</h2>
-                    <button
-                        onClick={handleDownloadFullReport}
-                        disabled={downloadLoading}
-                        className={`flex items-center gap-2 px-4 py-2 bg-purple-800 text-white text-sm rounded-lg hover:bg-purple-900 transition-colors ${downloadLoading ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
-                    >
-                        <Download size={15} />
-                        {downloadLoading ? "Downloading..." : "Download Full Report"}
-                    </button>
-                </div>
+            <div className="py-5 pb-10">
+                <h1 className="text-2xl font-semibold mb-4">Statements</h1>
+                <div className="flex flex-col gap-4">
+                        <section className="panel">
+                            <h2 className="panel-head">Find entries</h2>
+                            <form onSubmit={handleSearch} className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-[minmax(0,2fr)_repeat(5,minmax(0,1fr))] gap-3 p-4">
+                                <div className="col-span-2 sm:col-span-1">
+                                    <label htmlFor="keyword" className={label}>Search</label>
+                                    <input value={keyword} id="keyword" placeholder="Name" className={field} onChange={e => setKeyword(e.target.value)} />
+                                </div>
+                                <div>
+                                    <label className={label} htmlFor="type">Type</label>
+                                    <select value={type} id="type" className={field} onChange={e => setType(e.target.value)}>
+                                        <option value="income">Income</option>
+                                        <option value="expense">Expense</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label htmlFor="startdate" className={label}>Start date</label>
+                                    <input value={startDate} id="startdate" type="date" className={field} onChange={e => setStartDate(e.target.value)} />
+                                </div>
+                                <div>
+                                    <label htmlFor="enddate" className={label}>End date</label>
+                                    <input value={endDate} id="enddate" type="date" className={field} onChange={e => setEndDate(e.target.value)} />
+                                </div>
+                                <div>
+                                    <label htmlFor="sortfield" className={label}>Sort by</label>
+                                    <select value={sortField} id="sortfield" className={field} onChange={e => setSortField(e.target.value)}>
+                                        <option value="date">Date</option>
+                                        <option value="amount">Amount</option>
+                                        <option value="name">Name</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label htmlFor="sortorder" className={label}>Order</label>
+                                    <select value={sortOrder} id="sortorder" className={field} onChange={e => setSortOrder(e.target.value)}>
+                                        <option value="asc">Ascending</option>
+                                        <option value="desc">Descending</option>
+                                    </select>
+                                </div>
+                                <div className="col-span-full flex flex-wrap items-center gap-2">
+                                    {ranges.map(([name, range]) => (
+                                        <button key={name} type="button" onClick={() => setRange(range)}
+                                                className="press text-sm border border-[#C9D8E6] rounded px-2 py-1.5 cursor-pointer hover:bg-purple-50">
+                                            {name}
+                                        </button>
+                                    ))}
+                                <button disabled={loading} type="submit" className="press ml-auto flex items-center justify-center gap-2 bg-purple-600 text-white rounded px-6 py-2 font-semibold cursor-pointer">
+                                    <Search size={16} /> Show entries
+                                </button>
+                                </div>
+                            </form>
+                        </section>
 
-                <div className="card p-4 mb-4">
-                    <h5 className="text-lg font-semibold mb-4">Select the filters</h5>
-                    <div className="flex flex-wrap gap-2 mb-4">
-                        {ranges.map(([label, range]) => (
-                            <button
-                                key={label}
-                                type="button"
-                                onClick={() => setRange(range)}
-                                className="px-3 py-1.5 text-sm border rounded-lg hover:bg-gray-100 cursor-pointer"
-                            >
-                                {label}
-                            </button>
-                        ))}
-                    </div>
-                    <form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-6 gap-4">
-                        <div>
-                            <label className="block text-sm font-medium mb-1" htmlFor="type">Type</label>
-                            <select value={type} id="type" className="w-full border rounded px-3 py-2" onChange={e => setType(e.target.value)}>
-                                <option value="income">Income</option>
-                                <option value="expense">Expense</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label htmlFor="startdate" className="block text-sm font-medium mb-1">Start Date</label>
-                            <input value={startDate} id="startdate" type="date" className="w-full border rounded px-3 py-2" onChange={e => setStartDate(e.target.value)} />
-                        </div>
-                        <div>
-                            <label htmlFor="enddate" className="block text-sm font-medium mb-1">End Date</label>
-                            <input value={endDate} id="enddate" type="date" className="w-full border rounded px-3 py-2" onChange={e => setEndDate(e.target.value)} />
-                        </div>
-                        <div>
-                            <label htmlFor="sortfield" className="block text-sm font-medium mb-1">Sort Field</label>
-                            <select value={sortField} id="sortfield" className="w-full border rounded px-3 py-2" onChange={e => setSortField(e.target.value)}>
-                                <option value="date">Date</option>
-                                <option value="amount">Amount</option>
-                                <option value="name">Name</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label htmlFor="sortorder" className="block text-sm font-medium mb-1">Sort Order</label>
-                            <select value={sortOrder} id="sortorder" className="w-full border rounded px-3 py-2" onChange={e => setSortOrder(e.target.value)}>
-                                <option value="asc">Ascending</option>
-                                <option value="desc">Descending</option>
-                            </select>
-                        </div>
-                        <div className="sm:col-span-1 md:col-span-1 flex items-end">
-                            <div className="w-full">
-                                <label htmlFor="keyword" className="block text-sm font-medium mb-1">Search</label>
-                                <input value={keyword} id="keyword" type="text" placeholder="Search..." className="w-full border rounded px-3 py-2" onChange={e => setKeyword(e.target.value)} />
-                            </div>
-                            <button disabled={loading} type="submit" className="ml-2 mb-1 p-2 bg-purple-800 hover:bg-purple-900 text-white rounded flex items-center justify-center cursor-pointer">
-                                <Search size={20} />
-                            </button>
-                        </div>
-                    </form>
-                </div>
-
-                <div className="card p-4">
-                    <div className="flex items-center justify-between mb-4">
-                        <h5 className="text-lg font-semibold">Transactions</h5>
-                        <div className="flex items-center gap-3">
+                    <section className="panel tabular-nums">
+                        <div className="panel-head flex-wrap py-2">
+                            <h2>{applied.type === "income" ? "Income" : "Expenses"}
+                                {transactions.length > 0 && ` · ${transactions.length} result${transactions.length !== 1 ? "s" : ""}`}</h2>
                             {transactions.length > 0 && (
-                                <span className="text-sm text-gray-500">
-                                    {transactions.length} result{transactions.length !== 1 ? "s" : ""}
-                                </span>
-                            )}
-                            {transactions.length > 0 && (
-                                <button
-                                    onClick={handleDownloadFiltered}
-                                    disabled={downloadLoading}
-                                    className={`flex items-center gap-2 px-3 py-1.5 bg-purple-800 text-white text-sm rounded-lg hover:bg-purple-900 transition-colors ${downloadLoading ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
-                                >
-                                    <Download size={14} />
-                                    {downloadLoading ? "Downloading..." : "Download Results"}
+                                <button onClick={handleDownloadFiltered} disabled={downloadLoading}
+                                        className="press flex items-center gap-2 px-3 py-1.5 bg-purple-600 text-white text-sm rounded cursor-pointer disabled:opacity-60">
+                                    <Download size={14} /> {downloadLoading ? "Downloading..." : "Download these"}
                                 </button>
                             )}
                         </div>
-                    </div>
+                        {!loading && transactions.length === 0 && <p className="p-4 text-gray-600">Nothing matches these filters</p>}
+                        {transactions.length > 0 && (
+                            <table className="w-full table-fixed">
+                                <thead className="text-[13px] text-left">
+                                    <tr className="border-b border-[#C9D8E6]">
+                                        <th className="px-4 py-2 w-36 hidden sm:table-cell">Date</th>
+                                        <th className="px-4 py-2">Particulars</th>
+                                        <th className="px-4 py-2 hidden md:table-cell w-1/5">Head</th>
+                                        <th className="px-4 py-2 text-right w-36">Amount</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {transactions.map((t) => (
+                                        <tr key={t.id} className="border-b border-[#C9D8E6]">
+                                            <td className="px-4 py-3 text-sm whitespace-nowrap hidden sm:table-cell">{formatDate(t.date)}</td>
+                                            <td className="px-4 py-3 truncate font-semibold">{t.name}
+                                                <span className="block sm:hidden text-[13px] font-normal text-gray-600">{formatDate(t.date)}</span></td>
+                                            <td className="px-4 py-3 truncate text-gray-600 hidden md:table-cell">{t.categoryName}</td>
+                                            <td className={`px-4 py-3 text-right font-semibold ${applied.type === "income" ? "text-[#1F6B3A]" : "text-[#8A1C1C]"}`}>
+                                                {applied.type === "income" ? "+" : "-"}₹{formatMoney(t.amount)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        )}
+                        {transactions.length > 0 && (
+                            <p className="flex justify-between gap-3 px-4 py-3 bg-purple-50 font-semibold">
+                                <span>Total shown</span><span>₹{formatMoney(total)}</span>
+                            </p>
+                        )}
+                        {loading && <p className="p-4 text-gray-600">Loading entries…</p>}
+                        {hasMore && !loading && (
+                            <button type="button" className="w-full min-h-12 text-purple-700 underline cursor-pointer"
+                                    onClick={() => loadPage(applied, Math.round(transactions.length / PAGE_SIZE))}>
+                                Load more
+                            </button>
+                        )}
+                    </section>
 
-                    {!loading && transactions.length === 0 && (
-                        <p className="text-gray-500">Select the filters and click apply to filter the transactions</p>
-                    )}
-                    {loading && <p className="text-gray-500">Loading Transactions...</p>}
-                    {transactions.map((transaction) => (
-                        <TransactionInfoCard
-                            key={transaction.id}
-                            title={transaction.name}
-                            icon={transaction.icon}
-                            date={formatDate(transaction.date)}
-                            amount={transaction.amount}
-                            type={applied.type}
-                            hideDeleteBtn
-                        />
-                    ))}
-                    {hasMore && !loading && (
-                        <button type="button" className="card-btn mx-auto mt-4" onClick={() => loadPage(applied, Math.round(transactions.length / PAGE_SIZE))}>
-                            Load more
-                        </button>
-                    )}
+                        <section className="panel">
+                            <h2 className="panel-head">Excel reports</h2>
+                            <ul className="text-sm">
+                                {[["income", "All income"], ["expense", "All expenses"]].map(([kind, name]) => (
+                                    <li key={kind} className="flex items-center gap-2 px-4 min-h-12 border-b border-[#C9D8E6]">
+                                        <span className="grow">{name}</span>
+                                        <button onClick={() => report(kind, false)} aria-label={`Download ${kind} report`} title="Download"
+                                                className="press p-3 text-purple-700 cursor-pointer"><Download size={16} /></button>
+                                        <button onClick={() => report(kind, true)} aria-label={`Email ${kind} report`} title="Email to me"
+                                                className="press p-3 -mr-3 text-purple-700 cursor-pointer"><Mail size={16} /></button>
+                                    </li>
+                                ))}
+                            </ul>
+                            <button onClick={handleDownloadFullReport} disabled={downloadLoading}
+                                    className="flex items-center gap-2 w-full px-4 min-h-12 text-sm text-purple-700 text-left cursor-pointer hover:bg-purple-50 disabled:opacity-60">
+                                <Download size={16} /> Full report, with the dates and search above
+                            </button>
+                        </section>
                 </div>
             </div>
         </Dashboard>

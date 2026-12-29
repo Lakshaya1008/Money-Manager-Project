@@ -25,41 +25,18 @@ export const addThousandsSeparator = (num) => {
     return isNegative ? `-${formatted}` : formatted;
 };
 
-// "1st Jan 2025" — replaces moment(date).format("Do MMM YYYY")
-export const formatDate = (date) => {
-    if (!date) return "";
-    const d = typeof date === "string" ? new Date(date) : date;
-    if (isNaN(d.getTime())) return "";
-
-    const day = d.getDate();
-    const suffix =
-        day === 11 || day === 12 || day === 13 ? "th"
-            : day % 10 === 1 ? "st"
-                : day % 10 === 2 ? "nd"
-                    : day % 10 === 3 ? "rd"
-                        : "th";
-
-    const month = new Intl.DateTimeFormat("en-GB", { month: "short" }).format(d);
-    return `${day}${suffix} ${month} ${d.getFullYear()}`;
+// A date with no time is read as local midnight, not UTC, so it never slips a day.
+const toDate = (date) => typeof date === "string" ? new Date(date.length === 10 ? `${date}T00:00` : date) : date;
+const show = (date, options) => {
+    const d = date && toDate(date);
+    return d && !isNaN(d.getTime()) ? new Intl.DateTimeFormat("en-GB", options).format(d) : "";
 };
 
-// "1st Jan" — replaces moment(date).format("Do MMM") for chart axis labels
-export const formatDateShort = (date) => {
-    if (!date) return "";
-    const d = typeof date === "string" ? new Date(date) : date;
-    if (isNaN(d.getTime())) return "";
+// "29 Dec 2026", the one date style in the app
+export const formatDate = (date) => show(date, {day: "numeric", month: "short", year: "numeric"});
 
-    const day = d.getDate();
-    const suffix =
-        day === 11 || day === 12 || day === 13 ? "th"
-            : day % 10 === 1 ? "st"
-                : day % 10 === 2 ? "nd"
-                    : day % 10 === 3 ? "rd"
-                        : "th";
-
-    const month = new Intl.DateTimeFormat("en-GB", { month: "short" }).format(d);
-    return `${day}${suffix} ${month}`;
-};
+// "29 Dec" for chart axis labels
+export const formatDateShort = (date) => show(date, {day: "numeric", month: "short"});
 
 // "March 2025" — replaces moment().format("MMMM YYYY")
 // Today's date as yyyy-mm-dd in the user's own time zone.
@@ -68,12 +45,9 @@ export const todayInputValue = () => new Date().toLocaleDateString("en-CA");
 export const currentMonthLabel = () =>
     new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" }).format(new Date());
 
-// "15 Mar 2025" — replaces moment(date).format("DD MMM YYYY") for Profile member-since
-export const formatDateFull = (date) => {
-    if (!date) return "—";
-    const d = typeof date === "string" ? new Date(date) : date;
-    if (isNaN(d.getTime())) return "—";
-    return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric" }).format(d);
+export const formatMoney = (n) => {
+    const [whole, paise] = Math.abs(n).toFixed(2).split(".");
+    return `${n < 0 ? "-" : ""}${addThousandsSeparator(whole)}${paise === "00" ? "" : `.${paise}`}`;
 };
 
 export const prepareIncomeLineChartData = (data = []) => {

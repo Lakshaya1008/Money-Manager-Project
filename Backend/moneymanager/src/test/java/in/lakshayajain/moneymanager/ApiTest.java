@@ -316,6 +316,8 @@ class ApiTest {
         assertTrue(body.getValue().contains("&lt;b&gt;tea"));
         assertTrue(body.getValue().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ")
                 .contains("Money in \u20B90 Money out \u20B95 Difference -\u20B95"));
+        assertTrue(body.getValue().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ")
+                .contains("Spent this month \u20B95 Balance now -\u20B95"));
 
         String link = body.getValue().substring(body.getValue().indexOf("unsubscribe?token=") + 18);
         String unsubscribe = link.substring(0, link.indexOf('"'));

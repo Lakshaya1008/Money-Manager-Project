@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {assets} from "../assets/assets.js";
+import Logo from "./Logo.jsx";
 import {Link} from "react-router";
 import {Menu, X} from "lucide-react";
 
@@ -18,8 +18,8 @@ const Header = () => {
                 <div className="flex items-center justify-between h-20">
                     {/* Logo */}
                     <div className="flex items-center gap-2">
-                        <img src={assets.logo} alt="logo" className="h-10 w-10" />
-                        <span className="text-lg font-bold text-black truncate">Money Manager</span>
+                        <Logo className="h-10 w-10 text-purple-700" />
+                        <span className="text-lg font-semibold text-black truncate">Money Manager</span>
                     </div>
 
                     {/* Desktop Navigation */}
@@ -35,13 +35,13 @@ const Header = () => {
                     <div className="flex items-center space-x-4">
                         <div className="hidden sm:flex items-center space-x-4">
                             <Link to="/login" className="text-gray-600 hover:text-purple-600 transition-colors">
-                                Login
+                                Sign in
                             </Link>
                             <Link
                                 to="/signup"
-                                className="bg-purple-600 text-white px-4 py-2 rounded-lg font-semibold hover:bg-purple-700 transition-colors"
+                                className="bg-purple-600 text-white px-4 py-2 rounded font-semibold hover:bg-purple-700 transition-colors"
                             >
-                                Get Started
+                                Get started
                             </Link>
                         </div>
                         <button
@@ -68,14 +68,14 @@ const Header = () => {
                             ))}
                             <div className="flex flex-col space-y-3 pt-4 border-t border-gray-100">
                                 <Link to="/login" onClick={closeMenu} className="text-gray-600 hover:text-purple-600 transition-colors w-full text-left">
-                                    Login
+                                    Sign in
                                 </Link>
                                 <Link
                                     to="/signup"
                                     onClick={closeMenu}
-                                    className="bg-purple-600 text-white px-4 py-2 rounded-lg font-semibold hover:bg-purple-700 transition-colors text-center"
+                                    className="bg-purple-600 text-white px-4 py-2 rounded font-semibold hover:bg-purple-700 transition-colors text-center"
                                 >
-                                    Get Started
+                                    Get started
                                 </Link>
                             </div>
                         </nav>

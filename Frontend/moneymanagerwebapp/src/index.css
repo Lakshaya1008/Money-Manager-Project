@@ -1,9 +1,26 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Public+Sans:wght@400..800&family=Doto:wght@800&display=swap');
 @import "tailwindcss";
 
+/* Bank blue replaces purple on every screen. */
+@theme {
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.25rem;
+  --color-purple-50: #E3EDF6;
+  --color-purple-100: #D3E2F0;
+  --color-purple-200: #C9D8E6;
+  --color-purple-300: #9DB7D1;
+  --color-purple-400: #4A7AAE;
+  --color-purple-500: #2D6099;
+  --color-purple-600: #1D4E89;
+  --color-purple-700: #1D4E89;
+  --color-purple-800: #173F70;
+  --color-purple-900: #123258;
+}
+
 body {
-  font-family: 'Outfit', sans-serif;
-  background-color: #fcfbfc;
+  font-family: 'Public Sans', sans-serif;
+  background-color: #ECEEEA;
+  color: #16181D;
   overflow-x: hidden;
 }
 
@@ -21,21 +38,64 @@ body {
 }
 
 .btn-primary {
-  @apply w-full text-sm font-medium text-white bg-purple-900 shadow-lg shadow-purple-800/20 p-[10px] rounded-md my-1 hover:bg-purple-700 hover:shadow-purple-900/30;
-}
-
-.card {
-  @apply bg-white p-6 rounded-2xl shadow-lg shadow-gray-100 border border-gray-100;
-}
-
-.card-btn {
-  @apply flex items-center gap-3 text-[12px] font-medium text-gray-600 hover:text-purple-800 bg-gray-50 hover:bg-purple-50 px-4 py-1.5 rounded-lg border border-gray-200/50 cursor-pointer;
+  @apply w-full text-sm font-medium text-white bg-purple-900 p-[10px] rounded my-1 hover:bg-purple-700;
 }
 
 .add-btn {
-  @apply flex items-center gap-1.5 text-xs md:text-sm font-medium text-green-700 whitespace-nowrap bg-green-50 border border-green-100 rounded-lg px-4 py-2 cursor-pointer;
+  @apply flex items-center justify-center gap-1.5 text-sm font-semibold text-white whitespace-nowrap bg-purple-600 rounded px-4 py-2 cursor-pointer hover:bg-purple-800;
 }
 
 .add-btn-fill {
   @apply text-white bg-purple-600;
 }
+.field { @apply border border-[#7D8FA6] rounded bg-white px-3 py-2 outline-none focus:ring-2 focus:ring-purple-400; }
+.dot { font-family: 'Doto', 'DotGothic16', monospace; font-weight: 800; }
+
+/* Passbook page: punched holes down the left */
+.book { position: relative; background: #FFFFFE; border: 1px solid #1D4E89; padding-left: 24px; font-variant-numeric: tabular-nums; container-type: inline-size; }
+.panel { @apply bg-white border border-[#C9D8E6] min-w-0; }
+.panel-head { @apply flex items-center justify-between gap-3 px-4 min-h-12 bg-purple-50 border-b border-[#C9D8E6] font-semibold; }
+.book::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 24px; border-right: 1px solid #C9D8E6;
+  background: radial-gradient(circle at 12px 18px, #ECEEEA 5px, #7D8FA6 5.5px, transparent 6.5px) 0 0 / 24px 44px;
+}
+.row {
+  display: grid; grid-template-areas: "what what amt del" "date head bal del";
+  grid-template-columns: auto minmax(0, 1fr) auto 44px; column-gap: 8px; align-items: center;
+  padding: 6px 0 6px 10px; border-top: 1px solid #C9D8E6; min-height: 52px;
+}
+.row-head { display: none; background: #E3EDF6; font-size: 13px; font-weight: 600; min-height: 0; }
+.c-date { grid-area: date; font-size: 13px; }
+.c-what { grid-area: what; font-weight: 600; }
+.c-head { grid-area: head; font-size: 13px; }
+.c-wd, .c-dp { grid-area: amt; justify-self: end; font-weight: 600; }
+.c-wd:empty, .c-dp:empty { display: none; }
+.c-bal { grid-area: bal; justify-self: end; font-size: 13px; }
+.c-del { grid-area: del; height: 44px; }
+
+@container (min-width: 650px) {
+  .row, .row-head {
+    display: grid; grid-template-areas: "date what head wd dp bal del";
+    grid-template-columns: 104px minmax(0, 1fr) 88px 112px 112px 128px 44px;
+  }
+  .c-date, .c-head, .c-bal { font-size: 15px; }
+  .row-head span { font-size: 13px; }
+  .c-wd { grid-area: wd; }
+  .c-dp { grid-area: dp; }
+  .c-wd:empty, .c-dp:empty { display: block; }
+  .sm-only { display: none; }
+}
+
+/* Motion. Balances and totals never move. */
+.print { animation: print 250ms cubic-bezier(.23, 1, .32, 1); }
+.pop { animation: pop 200ms cubic-bezier(.23, 1, .32, 1); }
+nav.pop { animation-duration: 150ms; }
+.press, .btn-primary, .add-btn { transition: transform 120ms; }
+.press:active, .btn-primary:active, .add-btn:active { transform: scale(.97); }
+@keyframes print { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes pop { from { opacity: 0; transform: scale(.97); } }
+@media (prefers-reduced-motion: reduce) {
+  .print, .pop { animation-name: fade; }
+  .press:active, .btn-primary:active, .add-btn:active { transform: none; }
+}
+@keyframes fade { from { opacity: 0; } }

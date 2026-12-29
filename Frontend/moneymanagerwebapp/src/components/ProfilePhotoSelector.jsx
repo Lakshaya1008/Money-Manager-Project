@@ -98,16 +98,16 @@ const ProfilePhotoSelector = ({ setImage, currentImageUrl }) => {
             {/* Tab switcher */}
             <div className="flex bg-gray-100 rounded-lg p-0.5 gap-0.5">
                 <button type="button" onClick={() => setActiveTab("upload")}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                             activeTab === "upload" ? "bg-white text-purple-700 shadow-sm" : "text-gray-500 hover:text-gray-700"
                         }`}>
-                    <Upload size={12} /> Upload Photo
+                    <Upload size={12} /> Upload photo
                 </button>
                 <button type="button" onClick={() => setActiveTab("avatar")}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                             activeTab === "avatar" ? "bg-white text-purple-700 shadow-sm" : "text-gray-500 hover:text-gray-700"
                         }`}>
-                    <Smile size={12} /> Choose Avatar
+                    <Smile size={12} /> Choose avatar
                 </button>
             </div>
 
@@ -119,9 +119,9 @@ const ProfilePhotoSelector = ({ setImage, currentImageUrl }) => {
                     <button type="button" onClick={onChooseFile}
                             className="flex items-center gap-2 px-4 py-2 border-2 border-dashed border-purple-300
                                    text-purple-600 rounded-lg text-xs font-medium hover:border-purple-500
-                                   hover:bg-purple-50 transition-all">
+                                   hover:bg-purple-50 transition-colors">
                         <Upload size={14} />
-                        {previewUrl ? "Change Photo" : "Select Photo"}
+                        {previewUrl ? "Change photo" : "Select photo"}
                     </button>
                     <p className="text-[11px] text-gray-400">JPG, PNG or GIF — max 5MB</p>
                 </div>
@@ -135,7 +135,7 @@ const ProfilePhotoSelector = ({ setImage, currentImageUrl }) => {
                                 className="p-1 rounded-full hover:bg-gray-100 text-gray-500">
                             <ChevronLeft size={16} />
                         </button>
-                        <span className="text-xs font-semibold text-gray-600 tracking-wide uppercase">
+                        <span className="text-xs font-semibold text-gray-600">
                             {currentStyle.label}
                         </span>
                         <button type="button" onClick={nextStyle}
@@ -147,7 +147,7 @@ const ProfilePhotoSelector = ({ setImage, currentImageUrl }) => {
                     <div className="flex justify-center gap-1 mb-3">
                         {AVATAR_STYLES.map((_, i) => (
                             <button key={i} type="button" onClick={() => setSelectedStyle(i)}
-                                    className={`h-1.5 rounded-full transition-all ${
+                                    className={`h-1.5 rounded-full transition-colors ${
                                         i === selectedStyle ? "bg-purple-600 w-3" : "bg-gray-300 w-1.5"
                                     }`}
                             />
@@ -160,9 +160,9 @@ const ProfilePhotoSelector = ({ setImage, currentImageUrl }) => {
                             const isSelected = selectedAvatar === url;
                             return (
                                 <button key={seed} type="button" onClick={() => handleSelectAvatar(url)}
-                                        className={`relative rounded-xl overflow-hidden aspect-square border-2 transition-all hover:scale-105 ${
+                                        className={`relative rounded-xl overflow-hidden aspect-square border-2 transition-colors ${
                                             isSelected
-                                                ? "border-purple-600 shadow-lg shadow-purple-200 scale-105"
+                                                ? "border-purple-600"
                                                 : "border-transparent hover:border-purple-300"
                                         }`}>
                                     <img src={url} alt={`Avatar ${seed}`}

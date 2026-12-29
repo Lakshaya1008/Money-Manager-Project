@@ -1,12 +1,11 @@
+import AuthCover from "../components/AuthCover.jsx";
 import {useState} from "react";
 import {Link} from "react-router";
-import {assets} from "../assets/assets.js";
 import Input from "../components/Input.jsx";
 import {validateEmail} from "../util/validation.js";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {LoaderCircle, MailCheck} from "lucide-react";
-import Header from "../components/Header.jsx";
 import Turnstile from "../components/Turnstile.jsx";
 
 const ForgotPassword = () => {
@@ -44,14 +43,7 @@ const ForgotPassword = () => {
     };
 
     return (
-        <div className="h-screen w-full flex flex-col">
-            <Header />
-            <div className="flex-grow w-full relative flex items-center justify-center overflow-hidden">
-                <img src={assets.login_bg} alt="Background"
-                     className="absolute inset-0 w-full h-full object-cover filter blur-sm" />
-
-                <div className="relative z-10 w-full max-w-md px-6">
-                    <div className="bg-white bg-opacity-95 backdrop-blur-sm rounded-lg shadow-2xl p-8">
+        <AuthCover>
 
                         {submitted ? (
                             /* ── Success state ── */
@@ -69,15 +61,12 @@ const ForgotPassword = () => {
                                     to="/login"
                                     className="mt-2 text-sm font-medium text-purple-700 hover:underline"
                                 >
-                                    Back to Login
+                                    Back to sign in
                                 </Link>
                             </div>
                         ) : (
                             /* ── Form state ── */
                             <>
-                                <h3 className="text-2xl font-semibold text-black text-center mb-2">
-                                    Forgot Password
-                                </h3>
                                 <p className="text-sm text-slate-700 text-center mb-8">
                                     Enter your email and we'll send you a reset link
                                 </p>
@@ -86,7 +75,7 @@ const ForgotPassword = () => {
                                     <Input
                                         value={email}
                                         onChange={(e) => setEmail(e.target.value)}
-                                        label="Email Address"
+                                        label="Email address"
                                         placeholder="name@example.com"
                                         type="text"
                                     />
@@ -106,22 +95,19 @@ const ForgotPassword = () => {
                                     >
                                         {isLoading ? (
                                             <><LoaderCircle className="animate-spin w-5 h-5" /> Sending...</>
-                                        ) : "Send Reset Link"}
+                                        ) : "Send reset link"}
                                     </button>
 
                                     <p className="text-sm text-slate-800 text-center">
                                         Remembered it?{" "}
                                         <Link to="/login" className="font-medium text-purple-900 underline">
-                                            Back to Login
+                                            Back to sign in
                                         </Link>
                                     </p>
                                 </form>
                             </>
                         )}
-                    </div>
-                </div>
-            </div>
-        </div>
+        </AuthCover>
     );
 };
 

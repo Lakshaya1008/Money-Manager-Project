@@ -1,6 +1,5 @@
 import Dashboard from "../components/Dashboard.jsx";
 import {useUser} from "../hooks/useUser.jsx";
-import {Plus} from "lucide-react";
 import CategoryList from "../components/CategoryList.jsx";
 import {useEffect, useState} from "react";
 import axiosConfig from "../util/axiosConfig.jsx";
@@ -14,7 +13,7 @@ const Category = () => {
     useUser();
     const [loading, setLoading] = useState(false);
     const [categoryData, setCategoryData] = useState([]);
-    const [openAddCategoryModal, setOpenAddCategoryModal] = useState(false);
+    const [adding, setAdding] = useState(null); // {type} of the category being added
     const [openEditCategoryModal, setOpenEditCategoryModal] = useState(false);
     const [openDeleteAlert, setOpenDeleteAlert] = useState({
         show: false,
@@ -48,7 +47,7 @@ const Category = () => {
         const {name, type, icon} = category;
 
         if (!name.trim()) {
-            toast.error("Category Name is required");
+            toast.error("Category name is required");
             return;
         }
 
@@ -57,7 +56,7 @@ const Category = () => {
         });
 
         if (isDuplicate) {
-            toast.error("Category Name already exists");
+            toast.error("Category name already exists");
             return;
         }
 
@@ -65,7 +64,7 @@ const Category = () => {
             const response = await axiosConfig.post(API_ENDPOINTS.ADD_CATEGORY, {name, type, icon});
             if (response.status === 201) {
                 toast.success("Category added successfully");
-                setOpenAddCategoryModal(false);
+                setAdding(null);
                 await fetchCategoryDetails();
             }
         }catch (error) {
@@ -81,7 +80,7 @@ const Category = () => {
     const handleUpdateCategory = async (updatedCategory) => {
         const {id, name, icon} = updatedCategory;
         if (!name.trim()) {
-            toast.error("Category Name is required");
+            toast.error("Category name is required");
             return;
         }
 
@@ -120,32 +119,19 @@ const Category = () => {
 
     return (
         <Dashboard activeMenu="Category">
-            <div className="my-5 mx-auto">
-                {/* Add button */}
-                <div className="flex justify-between items-center mb-5">
-                    <h2 className="text-2xl font-semibold">All Categories</h2>
-                    <button
-                        onClick={() => setOpenAddCategoryModal(true)}
-                        className="add-btn flex items-center gap-1">
-                        <Plus size={15} />
-                        Add Category
-                    </button>
-                </div>
+            <div className="py-5">
+                <h1 className="text-2xl font-semibold">Categories</h1>
+                <p className="text-sm text-gray-600 mb-4">The heads your entries are written under</p>
 
-                {/* Category list */}
                 <CategoryList
                     categories={categoryData}
+                    onAddCategory={(type) => setAdding({type})}
                     onEditCategory={handleEditCategory}
                     onDeleteCategory={handleDeleteCategory}
                 />
 
-                {/* Add Category Modal */}
-                <Modal
-                    isOpen={openAddCategoryModal}
-                    onClose={() => setOpenAddCategoryModal(false)}
-                    title="Add Category"
-                >
-                    <AddCategoryForm onAddCategory={handleAddCategory}/>
+                <Modal isOpen={!!adding} onClose={() => setAdding(null)} title="Add category">
+                    <AddCategoryForm onAddCategory={handleAddCategory} initialCategoryData={adding}/>
                 </Modal>
 
                 {/* Edit Category Modal */}
@@ -155,7 +141,7 @@ const Category = () => {
                         setSelectedCategory(null);
                     }}
                     isOpen={openEditCategoryModal}
-                    title="Update Category"
+                    title="Update category"
                 >
                     <AddCategoryForm
                         initialCategoryData={selectedCategory}
@@ -164,14 +150,14 @@ const Category = () => {
                     />
                 </Modal>
 
-                {/* Delete Category Modal */}
+                {/* Delete category Modal */}
                 <Modal
                     isOpen={openDeleteAlert.show}
                     onClose={() => {
                         setOpenDeleteAlert({ show: false, data: null });
                         setSelectedCategory(null);
                     }}
-                    title="Delete Category"
+                    title="Delete category"
                 >
                     <DeleteAlert
                         content={`Are you sure you want to delete "${selectedCategory?.name}"? This action cannot be undone.`}

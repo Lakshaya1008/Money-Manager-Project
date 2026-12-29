@@ -1,60 +1,74 @@
+import {useState} from "react";
 import {Link} from "react-router";
-import {TrendingUp, PieChart, Download} from "lucide-react";
+import {formatDate, formatMoney} from "../util/util.js";
+import {parseLine, passbookRows} from "../util/passbook.js";
 
+const START = [
+    {id: 1, type: "income", name: "Salary", categoryName: "Salary", amount: 44000, date: "2026-03-01"},
+    {id: 2, type: "expense", name: "Electricity bill", categoryName: "Bills", amount: 1840, date: "2026-03-10"},
+    {id: 3, type: "expense", name: "Swiggy", categoryName: "Food", amount: 250, date: "2026-03-12"},
+];
+
+// The visitor tries the real entry line. Nothing is saved or sent.
 const HeroSection = () => {
-    return (
-        <>
-            {/* Hero */}
-            <section className="text-center py-20 md:py-28">
-                <div className="container mx-auto px-4">
-                    <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight text-gray-900 leading-tight">
-                        Take Control of Your Finances
-                    </h1>
-                    <p className="mt-4 max-w-2xl mx-auto text-lg md:text-xl text-gray-500">
-                        Effortlessly track your income and expenses, visualise trends, and download reports — all in one place.
-                    </p>
-                    <div className="mt-8 flex justify-center">
-                        {/* Fix: removed duplicate "Learn More" button that also linked to /signup.
-                            One clear CTA converts better than two identical ones. */}
-                        <Link
-                            to="/signup"
-                            className="bg-purple-600 text-white px-10 py-3.5 rounded-lg font-semibold text-lg hover:bg-purple-700 transition-all shadow-md"
-                        >
-                            Start Tracking for Free
-                        </Link>
-                    </div>
-                </div>
-            </section>
+    const [line, setLine] = useState("");
+    const [entries, setEntries] = useState(START);
+    const [error, setError] = useState("");
+    const rows = passbookRows(entries.filter((e) => e.type === "income"), entries.filter((e) => e.type === "expense"));
 
-            {/* Features — gives users a reason to sign up before they see the screenshot */}
-            <section className="pb-16">
-                <div className="container mx-auto px-4">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-4xl mx-auto">
-                        <div className="flex flex-col items-center text-center gap-3">
-                            <div className="w-12 h-12 rounded-xl bg-green-50 flex items-center justify-center">
-                                <TrendingUp size={22} className="text-green-600" />
-                            </div>
-                            <h3 className="font-semibold text-gray-800">Track Income</h3>
-                            <p className="text-sm text-gray-500">Log every earning by category and see monthly trends on a live chart.</p>
-                        </div>
-                        <div className="flex flex-col items-center text-center gap-3">
-                            <div className="w-12 h-12 rounded-xl bg-red-50 flex items-center justify-center">
-                                <PieChart size={22} className="text-red-500" />
-                            </div>
-                            <h3 className="font-semibold text-gray-800">Manage Expenses</h3>
-                            <p className="text-sm text-gray-500">Categorise spending, filter by date, and instantly see where your money goes.</p>
-                        </div>
-                        <div className="flex flex-col items-center text-center gap-3">
-                            <div className="w-12 h-12 rounded-xl bg-purple-50 flex items-center justify-center">
-                                <Download size={22} className="text-purple-600" />
-                            </div>
-                            <h3 className="font-semibold text-gray-800">Download Reports</h3>
-                            <p className="text-sm text-gray-500">Export filtered income and expense reports as Excel files or receive them by email.</p>
-                        </div>
-                    </div>
+    const add = (e) => {
+        e.preventDefault();
+        const draft = parseLine(line || "120 chai and samosa");
+        if (draft.error) return setError(draft.error);
+        setError("");
+        setLine("");
+        setEntries((list) => [...list, {...draft, id: list.length + 1, date: `2026-03-${draft.daysAgo ? 13 : 14}`}]);
+    };
+
+    return (
+        <section className="max-w-5xl mx-auto px-4 pt-6 pb-12">
+            <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
+                <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight leading-tight max-w-2xl break-words">
+                    Your money, written down like a bank passbook
+                </h1>
+                <div className="max-w-xs">
+                    <p className="text-gray-600 mb-4">
+                        Type “250 swiggy” and it goes in, with the balance worked out. See where it went, and take it all to Excel.
+                    </p>
+                    <Link to="/signup" className="press inline-block bg-purple-600 text-white px-6 py-3 rounded font-semibold hover:bg-purple-800">
+                        Open your passbook
+                    </Link>
                 </div>
-            </section>
-        </>
+            </div>
+
+            {/* The open passbook: blue cover around a ruled page. */}
+            <div className="bg-purple-900 p-2 sm:p-4 rounded">
+                <form onSubmit={add} className="flex gap-2">
+                    <input value={line} onChange={(e) => setLine(e.target.value)} placeholder="120 chai and samosa"
+                           aria-label="Try an entry" className="field grow min-w-0 text-xl" autoComplete="off" />
+                    <button className="press shrink-0 whitespace-nowrap bg-white text-purple-900 rounded px-4 font-semibold cursor-pointer">Try it</button>
+                </form>
+                <p className="py-2 text-sm text-white/80" aria-live="polite">
+                    {error || "An example page. Type a line and press Try it, nothing is saved"}
+                </p>
+                <div className="book">
+                    <div className="row row-head" aria-hidden="true">
+                        <span className="c-date">Date</span><span className="c-what">Particulars</span><span className="c-head">Head</span>
+                        <span className="c-wd">Withdrawals</span><span className="c-dp">Deposits</span><span className="c-bal">Balance</span>
+                    </div>
+                    {rows.slice(0, 6).map((r) => (
+                        <div key={r.key} className={`row ${r.id > START.length ? "print" : ""}`}>
+                            <span className="c-date dot">{formatDate(r.date)}</span>
+                            <span className="c-what uppercase truncate">{r.name}</span>
+                            <span className="c-head">{r.categoryName}</span>
+                            <span className="c-wd text-[#8A1C1C]">{r.type === "expense" && <><span className="sm-only">-</span>{formatMoney(r.amount)}</>}</span>
+                            <span className="c-dp text-[#1F6B3A]">{r.type === "income" && <><span className="sm-only">+</span>{formatMoney(r.amount)}</>}</span>
+                            <span className="c-bal">{formatMoney(r.balance)}</span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </section>
     );
 };
 

@@ -11,6 +11,8 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFColor;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
 
@@ -187,8 +189,12 @@ public class ExcelService {
             bold = workbook.createCellStyle();
             bold.setFont(boldFont);
             header = workbook.createCellStyle();
-            header.setFont(boldFont);
-            header.setFillForegroundColor(IndexedColors.PALE_BLUE.getIndex());
+            Font headerFont = workbook.createFont();
+            headerFont.setBold(true);
+            headerFont.setColor(IndexedColors.WHITE.getIndex());
+            header.setFont(headerFont);
+            // the bank blue of the app and emails, #1D4E89
+            ((XSSFCellStyle) header).setFillForegroundColor(new XSSFColor(new byte[]{0x1D, 0x4E, (byte) 0x89}, null));
             header.setFillPattern(FillPatternType.SOLID_FOREGROUND);
             date = workbook.createCellStyle();
             date.setDataFormat(workbook.createDataFormat().getFormat("dd mmm yyyy"));

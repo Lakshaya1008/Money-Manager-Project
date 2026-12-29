@@ -31,10 +31,10 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
         <form onSubmit={handleSubmit}>
             <EmojiPickerPopup icon={icon} onSelect={setIcon} />
 
-            {/* Category Name */}
+            {/* Category name */}
             <div className="mb-4">
                 <label htmlFor="categoryName" className="block text-sm font-medium text-gray-700 mb-2">
-                    Category Name *
+                    Category name *
                 </label>
                 <input
                     type="text"
@@ -47,14 +47,14 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
                 />
             </div>
 
-            {/* Category Type */}
+            {/* Category type */}
             {isEditing ? (
                 // Fix: in edit mode, type is immutable — show a read-only badge
                 // instead of hiding it entirely. Previously the user had no idea
                 // whether they were editing an INCOME or EXPENSE category.
                 <div className="mb-6">
                     <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Category Type
+                        Category type
                     </label>
                     <div className="flex items-center gap-2">
                         <span className={`inline-flex items-center px-3 py-1.5 rounded-lg text-sm font-medium border ${
@@ -62,7 +62,7 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
                                 ? "bg-green-50 text-green-700 border-green-200"
                                 : "bg-red-50 text-red-700 border-red-200"
                         }`}>
-                            {type === "INCOME" ? "💰 Income" : "💸 Expense"}
+                            {type === "INCOME" ? "Income" : "Expense"}
                         </span>
                         <p className="text-xs text-gray-400">Cannot be changed after creation</p>
                     </div>
@@ -70,7 +70,7 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
             ) : (
                 <div className="mb-6">
                     <label htmlFor="categoryType" className="block text-sm font-medium text-gray-700 mb-2">
-                        Category Type *
+                        Category type *
                     </label>
                     <select
                         id="categoryType"
@@ -94,7 +94,7 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
                     disabled={saving}
                     className="px-6 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors"
                 >
-                    {isEditing ? "Update Category" : "Add Category"}
+                    {isEditing ? "Update category" : "Add category"}
                 </button>
             </div>
         </form>

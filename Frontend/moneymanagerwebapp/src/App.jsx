@@ -6,9 +6,7 @@ import {Toaster} from "react-hot-toast";
 
 const Login = lazy(() => import("./pages/Login.jsx"));
 const Signup = lazy(() => import("./pages/Signup.jsx"));
-const Home = lazy(() => import("./pages/Home.jsx"));
-const Income = lazy(() => import("./pages/Income.jsx"));
-const Expense = lazy(() => import("./pages/Expense.jsx"));
+const Passbook = lazy(() => import("./pages/Passbook.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
 const Activate = lazy(() => import("./pages/Activate.jsx"));
 const Category = lazy(() => import("./pages/Category.jsx"));
@@ -84,26 +82,13 @@ const App = () => {
                     path="/dashboard"
                     element={
                         <ProtectedRoute>
-                            <Home />
+                            <Passbook />
                         </ProtectedRoute>
                     }
                 />
-                <Route
-                    path="/income"
-                    element={
-                        <ProtectedRoute>
-                            <Income />
-                        </ProtectedRoute>
-                    }
-                />
-                <Route
-                    path="/expense"
-                    element={
-                        <ProtectedRoute>
-                            <Expense />
-                        </ProtectedRoute>
-                    }
-                />
+                {/* Old links: both lists now live in the passbook */}
+                <Route path="/income" element={<Navigate to="/dashboard" replace />} />
+                <Route path="/expense" element={<Navigate to="/dashboard" replace />} />
                 <Route
                     path="/category"
                     element={

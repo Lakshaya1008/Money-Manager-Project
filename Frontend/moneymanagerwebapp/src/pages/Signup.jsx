@@ -1,6 +1,6 @@
+import AuthCover from "../components/AuthCover.jsx";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { assets } from "../assets/assets.js";
 import Input from "../components/Input.jsx";
 import { validateEmail } from "../util/validation.js";
 import axiosConfig from "../util/axiosConfig.jsx";
@@ -9,7 +9,6 @@ import toast from "react-hot-toast";
 import { LoaderCircle } from "lucide-react";
 import ProfilePhotoSelector from "../components/ProfilePhotoSelector.jsx";
 import uploadProfileImage from "../util/uploadProfileImage.js";
-import Header from "../components/Header.jsx";
 import Turnstile from "../components/Turnstile.jsx";
 
 const Signup = () => {
@@ -85,21 +84,9 @@ const Signup = () => {
     };
 
     return (
-        <div className="h-screen w-full flex flex-col">
-            <Header />
-            <div className="flex-grow w-full relative flex items-center justify-center overflow-hidden">
-                <img
-                    src={assets.login_bg}
-                    alt="Background"
-                    className="absolute inset-0 w-full h-full object-cover filter blur-sm"
-                />
-                <div className="relative z-10 w-full max-w-lg px-6">
-                    <div className="bg-white bg-opacity-95 backdrop-blur-sm rounded-lg shadow-2xl p-8 max-h-[90vh] overflow-y-auto">
-                        <h3 className="text-2xl font-semibold text-black text-center mb-2">
-                            Create An Account
-                        </h3>
+        <AuthCover>
                         <p className="text-sm text-slate-700 text-center mb-6">
-                            Start tracking your spendings by joining with us.
+                            Write down what you earn and spend.
                         </p>
                         <form onSubmit={handleSubmit} className="space-y-4">
                             <ProfilePhotoSelector image={profilePhoto} setImage={setProfilePhoto} />
@@ -109,7 +96,7 @@ const Signup = () => {
                                     name="fullName"
                                     value={fullName}
                                     onChange={(e) => setFullName(e.target.value)}
-                                    label="Full Name"
+                                    label="Full name"
                                     placeholder="e.g., John Doe"
                                     type="text"
                                     autoComplete="name"
@@ -118,7 +105,7 @@ const Signup = () => {
                                     name="email"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
-                                    label="Email Address"
+                                    label="Email address"
                                     placeholder="name@example.com"
                                     type="text"
                                     autoComplete="email"
@@ -148,21 +135,18 @@ const Signup = () => {
                                 type="submit"
                             >
                                 {isLoading
-                                    ? <><LoaderCircle className="animate-spin w-5 h-5" /> Creating Account...</>
-                                    : "SIGN UP"}
+                                    ? <><LoaderCircle className="animate-spin w-5 h-5" /> Creating account...</>
+                                    : "Create account"}
                             </button>
 
                             <p className="text-sm text-center text-slate-700 mt-3">
                                 Already have an account?{" "}
                                 <Link to="/login" className="font-medium text-purple-900 underline hover:text-purple-700">
-                                    Login
+                                    Sign in
                                 </Link>
                             </p>
                         </form>
-                    </div>
-                </div>
-            </div>
-        </div>
+        </AuthCover>
     );
 };
 

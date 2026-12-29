@@ -12,16 +12,16 @@ import CustomLegend from "./CustomLegend.jsx";
 const CustomPieChart = ({ data, label, totalAmount, showTextAnchor, colors }) => {
 
     return (
-        <ResponsiveContainer width="100%" height={380}>
+        <ResponsiveContainer width="100%" height={320}>
             <PieChart>
-                <Pie
+                <Pie isAnimationActive={false}
                     data={data}
                     dataKey="amount"
                     nameKey="name"
                     cx="50%"
                     cy="50%"
-                    outerRadius={130}
-                    innerRadius={100}
+                    outerRadius={92}
+                    innerRadius={70}
                     labelLine={false}
                 >
                     {data.map((entry, index) => (
@@ -49,7 +49,7 @@ const CustomPieChart = ({ data, label, totalAmount, showTextAnchor, colors }) =>
                             dy={8}
                             textAnchor="middle"
                             fill="#333"
-                            fontSize="24px"
+                            fontSize="18px"
                             fontWeight="semi-bold"
                         >
                             {totalAmount}

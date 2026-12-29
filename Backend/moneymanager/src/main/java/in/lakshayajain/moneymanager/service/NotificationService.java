@@ -5,6 +5,8 @@ import in.lakshayajain.moneymanager.config.TimeConfig;
 import in.lakshayajain.moneymanager.dto.ExpenseDTO;
 import in.lakshayajain.moneymanager.dto.IncomeDTO;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
+import in.lakshayajain.moneymanager.repository.ExpenseRepository;
+import in.lakshayajain.moneymanager.repository.IncomeRepository;
 import in.lakshayajain.moneymanager.repository.ProfileRepository;
 import in.lakshayajain.moneymanager.util.DateRange;
 import in.lakshayajain.moneymanager.util.UnsubscribeTokens;
@@ -31,6 +33,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -54,6 +57,8 @@ public class NotificationService {
     private final EmailService emailService;
     private final ExpenseService expenseService;
     private final IncomeService incomeService;
+    private final ExpenseRepository expenseRepository;
+    private final IncomeRepository incomeRepository;
     private final ExcelService excelService;
     private final UnsubscribeTokens unsubscribeTokens;
     private final Clock clock;
@@ -200,6 +205,7 @@ public class NotificationService {
         emailService.sendEmail(EmailKind.REMINDERS, profile.getEmail(), "Daily reminder: Log your income & expenses",
                 EmailLayout.page(profile.getFullName(), "Anything to write down today?",
                         EmailLayout.paragraph("Add today's income and expenses while you still remember them.")
+                                + EmailLayout.paragraph("One line is enough, for example: 250 swiggy")
                                 + EmailLayout.button("Open Money Manager", frontendUrl),
                         footer(profile)));
     }
@@ -216,6 +222,17 @@ public class NotificationService {
         summary(content, "Money in", in, EmailLayout.GREEN);
         summary(content, "Money out", out, EmailLayout.RED);
         summary(content, "Difference", in.subtract(out), EmailLayout.BLUE);
+        content.append("</table>");
+
+        DateRange monthToDate = new DateRange(date.withDayOfMonth(1).atStartOfDay(), DateRange.day(date).end());
+        BigDecimal spentThisMonth = expenseService.getExpensesByProfile(List.of(profile.getId()), monthToDate)
+                .getOrDefault(profile.getId(), List.of()).stream()
+                .map(ExpenseDTO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal balance = Objects.requireNonNullElse(incomeRepository.findTotalIncomeByProfileId(profile.getId()), BigDecimal.ZERO)
+                .subtract(Objects.requireNonNullElse(expenseRepository.findTotalExpenseByProfileId(profile.getId()), BigDecimal.ZERO));
+        content.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:0 0 8px\">");
+        summary(content, "Spent this month", spentThisMonth, EmailLayout.RED);
+        summary(content, "Balance now", balance, EmailLayout.BLUE);
         content.append("</table>");
         table(content, "Income", incomes.stream()
                 .map(i -> new Row(i.getName(), i.getCategoryName(), i.getAmount())).toList());
