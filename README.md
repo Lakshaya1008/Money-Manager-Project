@@ -275,6 +275,9 @@ Frontend starts at `http://localhost:5173`
 | `BREVO_API_KEY` | ✅ | Brevo REST API key (`xkeysib-...`) |
 | `BREVO_SENDER_EMAIL` | ✅ | Verified sender email in Brevo |
 | `BREVO_SENDER_NAME` | ❌ | Sender display name (default: `Money Manager`) |
+| `BREVO_REMINDER_SENDER_EMAIL` | ❌ | Address for daily reminders and reports (default: `BREVO_SENDER_EMAIL`) |
+| `BREVO_REPORT_SENDER_EMAIL` | ❌ | Address for Excel files (default: `BREVO_SENDER_EMAIL`) |
+| `BREVO_WEBHOOK_TOKEN` | ❌ | Secret Brevo sends in `X-Webhook-Token` when someone unsubscribes |
 | `EMAIL_USE_API` | ❌ | Set `true` on Render (SMTP is blocked on free tier) |
 | `CORS_ALLOWED_ORIGINS` | ✅ | Comma-separated frontend origins |
 | `FRONTEND_URL` | ✅ | Frontend URL for email links |

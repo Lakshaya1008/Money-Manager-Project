@@ -178,6 +178,9 @@ const Profile = () => {
                         <input type="checkbox" checked={user?.emailsEnabled !== false} onChange={handleToggleEmails} />
                         Daily reminder and report emails
                     </label>
+                    <p className="text-xs text-gray-500">
+                        Used your mail app's "Unsubscribe" button? Turning this on may not bring the emails back.
+                    </p>
                     <button
                         onClick={openPasswordModal}
                         className="flex items-center gap-2 text-sm text-purple-700 bg-purple-50 border border-purple-100 px-4 py-2 rounded-lg hover:bg-purple-100 transition-colors cursor-pointer mt-1"

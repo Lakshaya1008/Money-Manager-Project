@@ -24,6 +24,12 @@ public class BrevoEmailService {
     @Value("${brevo.sender.email:}")
     private String senderEmail;
 
+    @Value("${brevo.sender.reminders:}")
+    private String reminderSenderEmail;
+
+    @Value("${brevo.sender.reports:}")
+    private String reportSenderEmail;
+
     @Value("${brevo.sender.name:Money Manager}")
     private String senderName;
 
@@ -41,13 +47,24 @@ public class BrevoEmailService {
                 && senderEmail != null && !senderEmail.isBlank();
     }
 
-    public void sendEmail(String to, String subject, String body) {
+    /** Falls back to the account address while a separate one is not set. */
+    private String senderFor(EmailKind kind) {
+        String separate = switch (kind) {
+            case ACCOUNT -> senderEmail;
+            case REMINDERS -> reminderSenderEmail;
+            case REPORTS -> reportSenderEmail;
+        };
+        return separate.isBlank() ? senderEmail : separate;
+    }
+
+    public void sendEmail(EmailKind kind, String to, String subject, String body) {
         if (!isConfigured()) {
             throw new EmailException("Brevo API is not configured. Please set BREVO_API_KEY and BREVO_SENDER_EMAIL.");
         }
 
         Map<String, Object> payload = Map.of(
-                "sender",      Map.of("name", senderName, "email", senderEmail),
+                "sender",      Map.of("name", senderName, "email", senderFor(kind)),
+                "headers",     Map.of("X-Mailin-custom", kind.name()), // comes back in webhook events
                 "to",          List.of(Map.of("email", to)),
                 "subject",     subject,
                 "htmlContent", body
@@ -56,7 +73,7 @@ public class BrevoEmailService {
         sendToBrevo(payload, to);
     }
 
-    public void sendEmailWithAttachment(String to, String subject, String body,
+    public void sendEmailWithAttachment(EmailKind kind, String to, String subject, String body,
                                         byte[] attachment, String filename) {
         if (!isConfigured()) {
             throw new EmailException("Brevo API is not configured. Please set BREVO_API_KEY and BREVO_SENDER_EMAIL.");
@@ -65,7 +82,8 @@ public class BrevoEmailService {
         String base64Content = Base64.getEncoder().encodeToString(attachment);
 
         Map<String, Object> payload = Map.of(
-                "sender",      Map.of("name", senderName, "email", senderEmail),
+                "sender",      Map.of("name", senderName, "email", senderFor(kind)),
+                "headers",     Map.of("X-Mailin-custom", kind.name()), // comes back in webhook events
                 "to",          List.of(Map.of("email", to)),
                 "subject",     subject,
                 "htmlContent", body,

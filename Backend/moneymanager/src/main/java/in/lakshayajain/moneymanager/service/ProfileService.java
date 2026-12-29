@@ -343,11 +343,15 @@ public class ProfileService {
     }
 
     public void unsubscribe(String token) {
-        ProfileEntity profile = unsubscribeTokens.verify(token)
-                .flatMap(profileRepository::findById)
-                .orElseThrow(() -> new ValidationException("token", "This unsubscribe link is not valid."));
-        profile.setEmailsEnabled(false);
-        profileRepository.save(profile);
+        if (unsubscribeTokens.verify(token).map(profileRepository::turnEmailsOff).orElse(0) == 0) {
+            throw new ValidationException("token", "This unsubscribe link is not valid.");
+        }
+    }
+
+    /** For an unsubscribe reported by Brevo. An address without an account is ignored. */
+    public void turnEmailsOff(String email) {
+        profileRepository.findByEmail(email.toLowerCase().trim())
+                .ifPresent(profile -> profileRepository.turnEmailsOff(profile.getId()));
     }
 
     public Map<String, Object> authenticateAndGenerateToken(AuthDTO authDTO, String ip) {
