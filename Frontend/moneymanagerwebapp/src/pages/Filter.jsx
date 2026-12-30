@@ -105,6 +105,9 @@ const Filter = () => {
     };
 
     const total = transactions.reduce((paise, t) => paise + Math.round(t.amount * 100), 0) / 100;
+    const signed = (amount) => `${applied.type === "income" ? "+" : "-"}₹${formatMoney(amount)}`;
+    // The amount column is as wide as its longest figure, so none breaks or spills out. Names give up the room.
+    const longest = transactions.reduce((most, t) => Math.max(most, signed(t.amount).length), 8);
     const field = "field w-full";
     const label = "block text-sm font-medium mb-1";
 
@@ -233,7 +236,9 @@ const Filter = () => {
                                         <th className="px-4 py-2 w-36 hidden sm:table-cell">Date</th>
                                         <th className="px-4 py-2">Particulars</th>
                                         <th className="px-4 py-2 hidden md:table-cell w-1/5">Head</th>
-                                        <th className="px-4 py-2 text-right w-36">Amount</th>
+                                        {/* 1ch is one figure at the size the amounts are printed in */}
+                                        <th className="px-4 py-2 text-right text-base" style={{width: `calc(${longest}ch + 2rem)`}}>
+                                            <span className="text-[13px]">Amount</span></th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -243,8 +248,8 @@ const Filter = () => {
                                             <td className="px-4 py-3 truncate font-semibold">{t.name}
                                                 <span className="block sm:hidden text-[13px] font-normal text-gray-600">{formatDate(t.date)}</span></td>
                                             <td className="px-4 py-3 truncate text-gray-600 hidden md:table-cell">{t.categoryName}</td>
-                                            <td className={`px-4 py-3 text-right font-semibold ${applied.type === "income" ? "text-[#1F6B3A]" : "text-[#8A1C1C]"}`}>
-                                                {applied.type === "income" ? "+" : "-"}₹{formatMoney(t.amount)}</td>
+                                            <td className={`px-4 py-3 text-right font-semibold whitespace-nowrap ${applied.type === "income" ? "text-[#1F6B3A]" : "text-[#8A1C1C]"}`}>
+                                                {signed(t.amount)}</td>
                                         </tr>
                                     ))}
                                 </tbody>
