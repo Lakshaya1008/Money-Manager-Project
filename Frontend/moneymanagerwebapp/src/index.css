@@ -100,6 +100,7 @@ nav.pop { animation-duration: 150ms; }
 .press:active, .btn-primary:active, .add-btn:active { transform: scale(.97); }
 /* The leaf being turned over, see util/pageTurn.js */
 .leaf { position: fixed; z-index: 35; overflow: hidden; pointer-events: none; background: #FBFBF7; box-shadow: 0 0 32px rgb(18 50 88 / .35); }
+.leaf-shade { position: absolute; inset: 0; z-index: 50; background: #000; pointer-events: none; will-change: opacity; }
 @keyframes print { from { opacity: 0; transform: translateY(-8px); } }
 @keyframes pop { from { opacity: 0; transform: scale(.97); } }
 @media (prefers-reduced-motion: reduce) {

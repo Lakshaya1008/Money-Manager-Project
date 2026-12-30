@@ -1,6 +1,7 @@
 import axios from "axios";
 import toast from "react-hot-toast";
 import {deletesSettled} from "./leaveDelete.js";
+import {turnSettled} from "./pageTurn.js";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8081/api/v1.0";
 
@@ -46,6 +47,9 @@ axiosConfig.interceptors.response.use(
     (response) => { requestEnded(); return response; },
     (error) => { requestEnded(); return Promise.reject(error); }
 );
+
+// What arrives while a page is turning is handed on once it has landed, so drawing it cannot jolt the turn.
+axiosConfig.interceptors.response.use(async (response) => { await turnSettled(); return response; });
 
 // ─── Response interceptor — handle auth errors ──────────────────────────────
 axiosConfig.interceptors.response.use(

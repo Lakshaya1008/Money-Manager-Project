@@ -1,8 +1,9 @@
 import Menubar from "./Menubar.jsx";
-import {useContext, useLayoutEffect, useRef} from "react";
+import {useContext, useEffect, useLayoutEffect, useRef} from "react";
 import {useLocation} from "react-router";
 import {AppContext} from "../context/AppContext.jsx";
 import {liftLeaf, turnTo} from "../util/pageTurn.js";
+import {readAhead} from "../util/passbookStore.js";
 
 const Dashboard = ({children}) => {
     const {user} = useContext(AppContext);
@@ -18,6 +19,11 @@ const Dashboard = ({children}) => {
             liftLeaf(page, pathname);
         };
     }, [pathname]);
+
+    // The passbook is read ahead, so that it turns in with its entries.
+    useEffect(() => {
+        if (user && pathname !== "/dashboard") readAhead();
+    }, [user, pathname]);
 
     return (
         <div className="min-h-screen lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
