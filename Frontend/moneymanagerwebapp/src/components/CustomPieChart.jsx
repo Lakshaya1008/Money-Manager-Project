@@ -43,14 +43,15 @@ const CustomPieChart = ({ data, label, totalAmount, showTextAnchor, colors }) =>
                         >
                             {label}
                         </text>
+                        {/* 215 / length keeps the figure inside the ring */}
                         <text
+                            className="dot"
                             x="50%"
                             y="50%"
                             dy={8}
                             textAnchor="middle"
                             fill="#333"
-                            fontSize="18px"
-                            fontWeight="semi-bold"
+                            fontSize={Math.min(18, Math.floor(215 / String(totalAmount).length))}
                         >
                             {totalAmount}
                         </text>

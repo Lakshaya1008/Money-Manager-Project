@@ -11,17 +11,20 @@ import EditIncomeForm from "../components/EditIncomeForm.jsx";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {formatDate, formatMoney} from "../util/util.js";
-import {NEW_OTHER, allEntries, chooseHead, isOther, moneyColumns, parseLine, passbookRows, sameEntry} from "../util/passbook.js";
+import {NEW_OTHER, chooseHead, isOther, moneyColumns, parseLine, passbookRows, sameEntry} from "../util/passbook.js";
 import {deleteOnLeave} from "../util/leaveDelete.js";
+import {keep, readPassbook, recall} from "../util/passbookStore.js";
 import {useUser} from "../hooks/useUser.jsx";
 
-const fetchAll = (type) => allEntries((filter) => axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, filter), type);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const deleteUrl = (e) => (e.type === "income" ? API_ENDPOINTS.DELETE_INCOME : API_ENDPOINTS.DELETE_EXPENSE)(e.id);
 const errorText = (error, fallback) => error.response?.data?.message || fallback;
 
 const Passbook = () => {
     useUser();
-    const [data, setData] = useState(null); // {incomes, expenses, categories: {income, expense}}
+    const [data, setData] = useState(recall); // {incomes, expenses, categories: {income, expense}}
+    const opened = useRef(data); // the page as it opened, before any change made on it
+    const [readBy] = useState(() => localStorage.getItem("token"));
     const [failed, setFailed] = useState(false);
     const [line, setLine] = useState("");
     const [picks, setPicks] = useState({}); // {kind, head} when the user overrules a guess
@@ -36,13 +39,9 @@ const Passbook = () => {
     const load = async () => {
         setFailed(false);
         try {
-            const [incomes, expenses, incomeCats, expenseCats] = await Promise.all([
-                fetchAll("income"),
-                fetchAll("expense"),
-                axiosConfig.get(API_ENDPOINTS.GET_CATEGORY_BY_TYPE("INCOME")),
-                axiosConfig.get(API_ENDPOINTS.GET_CATEGORY_BY_TYPE("EXPENSE")),
-            ]);
-            setData({incomes, expenses, categories: {income: incomeCats.data, expense: expenseCats.data}});
+            const fresh = await readPassbook();
+            // A change made on the page meanwhile is newer than what was read. An equal reading redraws nothing.
+            setData((shown) => (shown !== opened.current || same(shown, fresh) ? shown : fresh));
         } catch (error) {
             setFailed(true);
             toast.error(errorText(error, "Could not open your passbook"));
@@ -69,6 +68,13 @@ const Passbook = () => {
             clearTimeout(undoTimer.current);
         };
     }, []);
+
+    // Kept for the next turn to this page, without the rows that are deleted or about to be.
+    useEffect(() => {
+        if (!data) return;
+        const here = (type) => (e) => !hidden.has(`${type}-${e.id}`);
+        keep({...data, incomes: data.incomes.filter(here("income")), expenses: data.expenses.filter(here("expense"))}, readBy);
+    }, [data, hidden, readBy]);
 
     const rows = useMemo(
         () => (data ? passbookRows(data.incomes, data.expenses).filter((r) => !hidden.has(r.key)) : []),

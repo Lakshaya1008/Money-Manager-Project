@@ -53,7 +53,7 @@ const Menubar = () => {
                                 : <User size={18} />}
                         </div>
                         <div className="min-w-0 text-sm">
-                            <p className="truncate font-semibold">{user?.fullName || "User"}</p>
+                            <p className="dot uppercase truncate">{user?.fullName || "User"}</p>
                             <p className="truncate text-white/70">{user?.email}</p>
                         </div>
                     </div>

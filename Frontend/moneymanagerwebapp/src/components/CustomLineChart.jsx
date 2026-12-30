@@ -32,18 +32,18 @@ const CustomLineChart = ({ data, color = "#875cf5", gradientId = "chartGradient"
 
             return (
                 <div className="bg-white shadow-md rounded-lg p-2 border border-gray-300">
-                    <p className="text-sm font-semibold text-gray-800 mb-2">{label}</p>
+                    <p className="dot uppercase text-sm text-gray-800 mb-2">{label}</p>
                     <hr className="my-1 border-gray-200" />
                     <p className="text-sm text-gray-700 font-semibold mb-2">
-                        Total: <span className="text-purple-800">&#8377;{addThousandsSeparator(dataPoint.totalAmount)}</span>
+                        Total: <span className="dot text-purple-800">&#8377;{addThousandsSeparator(dataPoint.totalAmount)}</span>
                     </p>
                     {categoriesInTooltip.length > 0 && (
                         <div className="mt-2 pt-2 border-t border-gray-200">
                             <p className="text-xs font-semibold text-gray-600 mb-1">Details:</p>
                             {categoriesInTooltip.map((groupedItem, index) => (
                                 <div key={index} className="flex justify-between text-xs text-gray-700">
-                                    <span>{groupedItem.categoryName}:</span>
-                                    <span>&#8377;{addThousandsSeparator(groupedItem.totalAmount)}</span>
+                                    <span className="dot uppercase">{groupedItem.categoryName}:</span>
+                                    <span className="dot">&#8377;{addThousandsSeparator(groupedItem.totalAmount)}</span>
                                 </div>
                             ))}
                         </div>

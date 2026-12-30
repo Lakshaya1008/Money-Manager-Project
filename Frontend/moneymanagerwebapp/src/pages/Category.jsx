@@ -3,6 +3,7 @@ import {useUser} from "../hooks/useUser.jsx";
 import CategoryList from "../components/CategoryList.jsx";
 import {useEffect, useState} from "react";
 import axiosConfig from "../util/axiosConfig.jsx";
+import {readAgain} from "../util/passbookStore.js";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
 import Modal from "../components/Modal.jsx";
@@ -64,6 +65,7 @@ const Category = () => {
             const response = await axiosConfig.post(API_ENDPOINTS.ADD_CATEGORY, {name, type, icon});
             if (response.status === 201) {
                 toast.success("Category added successfully");
+                readAgain();
                 setAdding(null);
                 await fetchCategoryDetails();
             }
@@ -94,6 +96,7 @@ const Category = () => {
             setOpenEditCategoryModal(false);
             setSelectedCategory(null);
             toast.success("Category updated successfully");
+            readAgain();
             await fetchCategoryDetails();
         }catch(error) {
             toast.error(error.response?.data?.message || "Failed to update category");
@@ -111,6 +114,7 @@ const Category = () => {
             setOpenDeleteAlert({ show: false, data: null });
             setSelectedCategory(null);
             toast.success("Category deleted successfully");
+            readAgain();
             await fetchCategoryDetails();
         } catch(error) {
             toast.error(error.response?.data?.message || "Failed to delete category");
