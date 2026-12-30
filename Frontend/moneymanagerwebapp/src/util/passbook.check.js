@@ -1,7 +1,7 @@
 // Run: node src/util/passbook.check.js
 import assert from "node:assert/strict";
 import { NEW_OTHER, accountNumber, allEntries, chooseHead, guessCategory, moneyColumns, monthTotals, parseLine,
-    passbookRows, picksFor, shiftMonth, spendingByHead } from "./passbook.js";
+    passbookRows, sameEntry, shiftMonth, spendingByHead } from "./passbook.js";
 import { deleteOnLeave, deletesSettled } from "./leaveDelete.js";
 
 assert.deepEqual(parseLine("250 swiggy"), { type: "expense", amount: 250, name: "Swiggy", daysAgo: 0 });
@@ -39,7 +39,8 @@ assert.equal(accountNumber(123456789), "MM 12345 6789");
 for (const line of ["500 loan interest", "5000 maid salary", "300 interesting book", "900 interest on loan", "2000 salary advance"]) {
     assert.equal(parseLine(line).type, "expense", line);
 }
-for (const line of ["45000 salary", "45000 december salary", "120 interest", "200 amazon refund", "50 cashback", "800 received from Ravi"]) {
+for (const line of ["45000 salary", "45000 december salary", "30000 internship salary", "45000 lilly salary", "120 interest",
+    "340 bank interest", "1200 fd interest", "200 amazon refund", "500 refunded by amazon", "50 cashback", "800 received from Ravi"]) {
     assert.equal(parseLine(line).type, "income", line);
 }
 
@@ -50,11 +51,24 @@ assert.deepEqual(parseLine("2 coffee ₹120"), { type: "expense", amount: 120, n
 assert.equal(parseLine("12 jan rent ₹ 5,000").amount, 5000);
 assert.equal(parseLine("2 books +500").amount, 500);
 assert.match(parseLine("₹2 coffee ₹120").error, /Which number/);
+assert.match(parseLine("100 bus pass 100").error, /Which number/);
+// a leading number that is the biggest is the amount, and rs marks one
+for (const [line, amount, name] of [["500 dinner for 4", 500, "Dinner for 4"], ["1299 iphone 15 cover", 1299, "Iphone 15 cover"],
+    ["300 uber terminal 3", 300, "Uber terminal 3"], ["45,000 salary 2026", 45000, "Salary 2026"],
+    ["2 coffee rs 120", 120, "2 coffee"], ["Rs.120 2 samosa", 120, "2 samosa"]]) {
+    const parsed = parseLine(line);
+    assert.deepEqual([parsed.amount, parsed.name], [amount, name], line);
+}
 
-// a pick by hand does not follow onto the next entry
-const picks = { name: "Swiggy", kind: "income", head: 3 };
-assert.equal(picksFor(picks, "Swiggy"), picks);
-assert.deepEqual(picksFor(picks, "Uber"), {});
+// a choice made by hand lasts through edits of the line, not onto a cleared or replaced one
+for (const [before, after] of [["5000 dad", "5000 dad gift"], ["5000 dad", "500 dad"], ["500 dad", "600 dad"],
+    ["500 swigy lunch", "500 swiggy lunch"], ["250 swiggy", "250 "]]) {
+    assert.equal(sameEntry(before, after), true, `${before} -> ${after}`);
+}
+for (const [before, after] of [["500 loan interest", "+45000 salary"], ["500 loan interest", "300 flat rent"],
+    ["250 swiggy", ""], ["250 swiggy", "2"]]) {
+    assert.equal(sameEntry(before, after), false, `${before} -> ${after}`);
+}
 
 // "Other" picked before it existed is still "Other" when the save is tried again
 const withOther = [{ id: 1, name: "Food" }, { id: 9, name: "Other" }];
@@ -88,4 +102,10 @@ assert.equal(settled, false);
 answer({ ok: false, status: 500 });
 await read;
 assert.equal(failed, true);
+
+// a delete that never answers holds nothing up for long
+deleteOnLeave(() => new Promise(() => {}), () => {}, 20);
+const gaveUp = await Promise.race([deletesSettled().then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), 1000))]);
+assert.equal(gaveUp, true);
 console.log("passbook check ok");

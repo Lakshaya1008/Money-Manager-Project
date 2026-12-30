@@ -11,7 +11,7 @@ import EditIncomeForm from "../components/EditIncomeForm.jsx";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {formatDate, formatMoney} from "../util/util.js";
-import {NEW_OTHER, allEntries, chooseHead, isOther, moneyColumns, parseLine, passbookRows, picksFor} from "../util/passbook.js";
+import {NEW_OTHER, allEntries, chooseHead, isOther, moneyColumns, parseLine, passbookRows, sameEntry} from "../util/passbook.js";
 import {deleteOnLeave} from "../util/leaveDelete.js";
 import {useUser} from "../hooks/useUser.jsx";
 
@@ -24,7 +24,7 @@ const Passbook = () => {
     const [data, setData] = useState(null); // {incomes, expenses, categories: {income, expense}}
     const [failed, setFailed] = useState(false);
     const [line, setLine] = useState("");
-    const [picks, setPicks] = useState({}); // {name, kind, head} when the user overrules a guess
+    const [picks, setPicks] = useState({}); // {kind, head} when the user overrules a guess
     const [saving, setSaving] = useState(false);
     const [hidden, setHidden] = useState(() => new Set());
     const [printed, setPrinted] = useState("");
@@ -78,14 +78,13 @@ const Passbook = () => {
         rows.filter((r) => r.type === "income"), rows.filter((r) => r.type === "expense")), [rows]);
 
     const parsed = line.trim() ? parseLine(line) : null;
-    const picked = parsed && !parsed.error ? picksFor(picks, parsed.name) : {};
-    const draft = picked.kind ? {...parsed, type: picked.kind} : parsed;
+    const draft = parsed && !parsed.error && picks.kind ? {...parsed, type: picks.kind} : parsed;
     const heads = draft && !draft.error && data ? data.categories[draft.type] : [];
     const hasOther = heads.some(isOther);
     const headId = draft && !draft.error
-        ? chooseHead(picked.head, draft.name, heads, shown.filter((r) => r.type === draft.type)) : "";
+        ? chooseHead(picks.head, draft.name, heads, shown.filter((r) => r.type === draft.type)) : "";
     const columns = useMemo(() => moneyColumns(shown), [shown]);
-    const pick = (key, value) => setPicks((p) => ({...picksFor(p, draft.name), name: draft.name, [key]: value}));
+    const pick = (key, value) => setPicks((p) => ({...p, [key]: value}));
 
     const offerUndo = (text, run) => {
         clearTimeout(undoTimer.current);
@@ -147,7 +146,7 @@ const Passbook = () => {
             const entry = {...saved, type: draft.type, key: `${draft.type}-${saved.id}`};
             // anything typed while this was saving stays
             setLine((current) => (current === sent ? "" : current));
-            setPicks((p) => (p.name === draft.name ? {} : p));
+            setPicks((p) => (p === picks ? {} : p));
             setPrinted(entry.key);
             const list = draft.type === "income" ? "incomes" : "expenses";
             setData((d) => ({...d, [list]: [...d[list], saved]}));
@@ -194,7 +193,7 @@ const Passbook = () => {
                 {/* On small screens the entry line stays at the bottom, so you can add from anywhere. */}
                 <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col-reverse gap-2 bg-white border-t border-[#1D4E89] p-3 lg:static lg:flex-col lg:bg-transparent lg:border-0 lg:p-0">
                 <form onSubmit={add} className="flex gap-2">
-                    <input value={line} onChange={(e) => { setLine(e.target.value); if (!e.target.value) setPicks({}); }} placeholder="250 swiggy"
+                    <input value={line} onChange={(e) => { if (!sameEntry(line, e.target.value)) setPicks({}); setLine(e.target.value); }} placeholder="250 swiggy"
                            aria-label="New entry" className="field grow min-w-0 text-xl" autoComplete="off" />
                     <button disabled={saving} className="press bg-purple-700 text-white rounded px-5 font-semibold cursor-pointer disabled:opacity-60">
                         {saving ? "Saving…" : "Add"}
