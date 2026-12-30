@@ -40,9 +40,11 @@ export function turnTo(page, path) {
     sheet.append(left.copy);
     document.body.append(sheet);
 
+    let hidden = [];
     const done = () => {
         sheet.remove();
         gsap.set(page, {clearProps: "all"});
+        hidden.forEach((el) => { el.style.visibility = ""; });
     };
     const turn = gsap.timeline({onComplete: done});
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -54,6 +56,9 @@ export function turnTo(page, path) {
             .to(sheet, {opacity: 0, duration: .15}, "-=.15");
     } else {
         // Back: the earlier leaf comes down from the spine over the old one.
+        // A transformed page would drag the bar fixed to the screen along with it, so that waits until the end.
+        hidden = [...page.querySelectorAll(".fixed")].filter((el) => getComputedStyle(el).position === "fixed");
+        hidden.forEach((el) => { el.style.visibility = "hidden"; });
         gsap.set(page, {position: "relative", zIndex: 36, minHeight: "100vh", backgroundColor: "#FBFBF7", boxShadow: SHADOW,
             transformPerspective: DEPTH, transformOrigin: `left ${window.innerHeight / 2}px`});
         turn.fromTo(page, {rotationY: -100, filter: "brightness(.7)"},

@@ -79,8 +79,9 @@ body {
 @container (min-width: 700px) {
   .row, .row-head {
     display: grid; grid-template-areas: "date what head wd dp bal del";
-    grid-template-columns: 96px minmax(0, 1fr) 80px 104px 104px 112px 44px;
+    grid-template-columns: 96px minmax(0, 1fr) 80px var(--money-col, 104px) var(--money-col, 104px) var(--balance-col, 112px) 44px;
   }
+  .c-wd, .c-dp, .c-bal { white-space: nowrap; }
   .row:not(.row-head) { font-size: 15px; }
   .c-date, .c-bal { font-size: 14px; }
   .c-head { font-size: 13px; }

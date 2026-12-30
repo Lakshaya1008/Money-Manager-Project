@@ -2,7 +2,7 @@ import {useState} from "react";
 import {ChevronLeft, ChevronRight} from "lucide-react";
 import CustomPieChart from "./CustomPieChart.jsx";
 import CustomLineChart from "./CustomLineChart.jsx";
-import {monthTotals, shiftMonth} from "../util/passbook.js";
+import {monthTotals, shiftMonth, spendingByHead} from "../util/passbook.js";
 import {formatMoney, prepareIncomeLineChartData, todayInputValue} from "../util/util.js";
 
 const COLORS = ["#1D4E89", "#8A1C1C", "#1F6B3A", "#b45309", "#4A7AAE", "#be185d", "#0f766e", "#6b7280"];
@@ -56,11 +56,7 @@ export const Totals = ({rows}) => {
 export const Charts = ({rows}) => {
     const [income, expense] = split(rows);
     const month = todayInputValue().slice(0, 7);
-    // not Object.groupBy: phones below iOS 17.4 don't have it
-    const groups = {};
-    for (const e of expense) (groups[e.categoryName] ??= []).push(e);
-    const byHead = Object.entries(groups)
-        .map(([name, list]) => ({name, amount: sum(list)}));
+    const byHead = spendingByHead(expense);
 
     return (
         <div className="@container">

@@ -272,10 +272,10 @@ const Filter = () => {
                                         <span className="grow">{name}</span>
                                         <button onClick={() => download(kind)} aria-label={`Download ${kind} report`} title="Download"
                                                 className="press p-3 text-purple-700 cursor-pointer"><Download size={16} /></button>
-                                        <button onClick={() => emailReport(kind)} disabled={sending} aria-label={mail[kind] || `Email ${kind} report`} title="Email to me"
+                                        <button onClick={() => emailReport(kind)} disabled={sending} aria-label={`Email ${kind} report`} aria-describedby={mail[kind] ? `mail-${kind}` : undefined} title="Email to me"
                                                 className="press flex items-center gap-2 min-w-0 p-3 -mr-3 text-purple-700 cursor-pointer disabled:opacity-60 disabled:cursor-default">
                                             <Mail size={16} className="shrink-0" />
-                                            {mail[kind] && <span className="text-left break-all">{mail[kind]}</span>}
+                                            {mail[kind] && <span id={`mail-${kind}`} className="text-left break-all">{mail[kind]}</span>}
                                         </button>
                                     </li>
                                 ))}

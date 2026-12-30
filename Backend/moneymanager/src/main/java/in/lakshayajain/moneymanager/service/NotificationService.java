@@ -29,6 +29,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.TextStyle;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -231,7 +232,9 @@ public class NotificationService {
         BigDecimal balance = Objects.requireNonNullElse(incomeRepository.findTotalIncomeByProfileId(profile.getId()), BigDecimal.ZERO)
                 .subtract(Objects.requireNonNullElse(expenseRepository.findTotalExpenseByProfileId(profile.getId()), BigDecimal.ZERO));
         content.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:0 0 8px\">");
-        summary(content, "Spent this month", spentThisMonth, EmailLayout.RED);
+        // Named, because the report for the last day of a month arrives in the next one.
+        String month = date.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
+        summary(content, "Spent in " + month, spentThisMonth, EmailLayout.RED);
         summary(content, "Balance now", balance, EmailLayout.BLUE);
         content.append("</table>");
         table(content, "Income", incomes.stream()
