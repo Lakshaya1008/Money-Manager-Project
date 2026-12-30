@@ -5,6 +5,8 @@ import in.lakshayajain.moneymanager.dto.IncomeDTO;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFPicture;
+import org.apache.poi.xssf.usermodel.XSSFShape;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 
@@ -48,26 +50,27 @@ class ExcelServiceTest {
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
             assertEquals(1, workbook.getNumberOfSheets());
             Sheet sheet = workbook.getSheet("All Transactions");
-            // header, two entries, then all income, all expense and overall balance after an empty row
-            assertEquals(6, sheet.getPhysicalNumberOfRows());
-            assertEquals("Overall balance", sheet.getRow(6).getCell(3).getStringCellValue());
-            assertEquals(3500.0, sheet.getRow(6).getCell(4).getNumericCellValue());
+            // stamp row, header, two entries, then all income, all expense and overall balance after an empty row
+            assertEquals(7, sheet.getPhysicalNumberOfRows());
+            assertEquals("S.No", sheet.getRow(1).getCell(0).getStringCellValue());
+            assertEquals("Overall balance", sheet.getRow(7).getCell(3).getStringCellValue());
+            assertEquals(3500.0, sheet.getRow(7).getCell(4).getNumericCellValue());
             // newest first
-            assertEquals("Expense", sheet.getRow(1).getCell(1).getStringCellValue());
-            assertEquals("Rent", sheet.getRow(1).getCell(2).getStringCellValue());
-            assertEquals("Income", sheet.getRow(2).getCell(1).getStringCellValue());
-            assertEquals("Salary", sheet.getRow(2).getCell(2).getStringCellValue());
+            assertEquals("Expense", sheet.getRow(2).getCell(1).getStringCellValue());
+            assertEquals("Rent", sheet.getRow(2).getCell(2).getStringCellValue());
+            assertEquals("Income", sheet.getRow(3).getCell(1).getStringCellValue());
+            assertEquals("Salary", sheet.getRow(3).getCell(2).getStringCellValue());
         }
     }
 
     @Test
-    void writeFullReportToExcel_writesOnlyTheHeaderWhenListsAreEmpty() throws Exception {
+    void writeFullReportToExcel_writesOnlyTheStampAndHeaderWhenListsAreEmpty() throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         excelService.writeFullReportToExcel(output, List.of(), List.of());
 
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
             assertEquals(1, workbook.getNumberOfSheets());
-            assertEquals(1, workbook.getSheet("All Transactions").getPhysicalNumberOfRows());
+            assertEquals(2, workbook.getSheet("All Transactions").getPhysicalNumberOfRows());
         }
     }
 
@@ -84,11 +87,35 @@ class ExcelServiceTest {
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
             Sheet sheet = workbook.getSheet("Expenses");
             DataFormatter shown = new DataFormatter();
-            assertEquals("\u20b9500.00", shown.formatCellValue(sheet.getRow(1).getCell(3)));
-            assertEquals("\u20b912,50,000.00", shown.formatCellValue(sheet.getRow(2).getCell(3)));
-            assertEquals("\u20b91,25,00,000.00", shown.formatCellValue(sheet.getRow(3).getCell(3)));
-            assertEquals("Total", sheet.getRow(5).getCell(2).getStringCellValue());
-            assertEquals(13750500.0, sheet.getRow(5).getCell(3).getNumericCellValue());
+            assertEquals("\u20b9500.00", shown.formatCellValue(sheet.getRow(2).getCell(3)));
+            assertEquals("\u20b912,50,000.00", shown.formatCellValue(sheet.getRow(3).getCell(3)));
+            assertEquals("\u20b91,25,00,000.00", shown.formatCellValue(sheet.getRow(4).getCell(3)));
+            assertEquals("Total", sheet.getRow(6).getCell(2).getStringCellValue());
+            // the first and last entry are both inside the added range
+            assertEquals("ROUND(SUBTOTAL(109,D3:D5),2)", sheet.getRow(6).getCell(3).getCellFormula());
+            assertEquals(13750500.0, sheet.getRow(6).getCell(3).getNumericCellValue());
+        }
+    }
+
+    @Test
+    void everyReportCarriesTheStampAboveItsColumnHeadings() throws Exception {
+        ByteArrayOutputStream income = new ByteArrayOutputStream();
+        excelService.writeIncomesToExcel(income, List.of());
+        ByteArrayOutputStream expense = new ByteArrayOutputStream();
+        excelService.writeExpensesToExcel(expense, List.of());
+        ByteArrayOutputStream full = new ByteArrayOutputStream();
+        excelService.writeFullReportToExcel(full, List.of(), List.of());
+
+        for (ByteArrayOutputStream file : List.of(income, expense, full)) {
+            try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(file.toByteArray()))) {
+                List<XSSFShape> shapes = workbook.getSheetAt(0).getDrawingPatriarch().getShapes();
+                assertEquals(1, shapes.size());
+                XSSFPicture stamp = (XSSFPicture) shapes.get(0);
+                assertEquals(0, stamp.getClientAnchor().getRow1());
+                assertEquals(0, stamp.getClientAnchor().getRow2()); // does not cover the headings
+                assertEquals("image/png", stamp.getPictureData().getMimeType());
+                assertTrue(stamp.getPictureData().getData().length > 0);
+            }
         }
     }
 
@@ -106,7 +133,7 @@ class ExcelServiceTest {
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
             Sheet sheet = workbook.getSheet("All Transactions");
             // a zero balance must not be a tiny negative number, shown as -0.00
-            assertEquals("0.0", String.valueOf(sheet.getRow(7).getCell(4).getNumericCellValue()));
+            assertEquals("0.0", String.valueOf(sheet.getRow(8).getCell(4).getNumericCellValue()));
             assertTrue(sheet.getColumnWidth(3) >= 14 * 256);
         }
     }
