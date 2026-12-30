@@ -23,16 +23,18 @@ export function parseLine(line) {
     return { type, amount, name: name[0].toUpperCase() + name.slice(1), daysAgo };
 }
 
-// Picks one of the user's own categories; "" means the user has to choose.
+// Picks one of the user's own categories; "" means none fits, so it goes under "Other".
 export function guessCategory(name, categories, pastEntries) {
     const lower = name.toLowerCase();
     const byName = (wanted) => categories.find((c) => c.name.toLowerCase() === wanted);
     const inLine = categories.find((c) => lower.split(" ").includes(c.name.toLowerCase()));
     const last = pastEntries.find((e) => e.name.toLowerCase() === lower && categories.some((c) => c.id === e.categoryId));
     const word = Object.keys(WORDS).find((k) => WORDS[k].test(lower));
-    const found = inLine?.id ?? last?.categoryId ?? (word && byName(word.toLowerCase())?.id) ?? byName("other")?.id;
-    return found ?? (categories.length === 1 ? categories[0].id : "");
+    return inLine?.id ?? last?.categoryId ?? (word && byName(word.toLowerCase())?.id) ?? byName("other")?.id ?? "";
 }
+
+// Made up for the passbook's first page. It is not a bank account number.
+export const accountNumber = (id) => `MM ${String(id ?? 0).padStart(8, "0").replace(/(\d{4})$/, " $1")}`;
 
 // month is "2026-12"
 export const shiftMonth = (month, by) => {

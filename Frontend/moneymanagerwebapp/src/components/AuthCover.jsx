@@ -37,7 +37,10 @@ const AuthCover = ({children}) => {
                 <p className="hidden lg:block text-sm text-white/70">Free to use</p>
             </aside>
             <div className="flex flex-col px-4 py-4">
-                <Link to={to} className="self-end text-purple-700 font-semibold py-2 px-2">{label}</Link>
+                <nav className="flex items-center justify-between gap-3">
+                    <Link to="/home" className="press border border-purple-600 text-purple-700 rounded font-semibold py-2 px-4">‹ Home</Link>
+                    <Link to={to} className="text-purple-700 font-semibold py-2 px-2">{label}</Link>
+                </nav>
                 <main className="flex-grow flex items-start sm:items-center justify-center py-4">
                     <div className="panel w-full max-w-md">
                         <h1 className="panel-head">{TITLES[pathname]}</h1>

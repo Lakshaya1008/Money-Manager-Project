@@ -9,6 +9,8 @@ import toast from "react-hot-toast";
 import { LoaderCircle, User, Lock } from "lucide-react";
 import { useNavigate } from "react-router";
 import Logo from "../components/Logo.jsx";
+import PageTurn from "../components/PageTurn.jsx";
+import { accountNumber } from "../util/passbook.js";
 import ProfilePhotoSelector from "../components/ProfilePhotoSelector.jsx";
 import uploadProfileImage from "../util/uploadProfileImage.js";
 import { formatDate } from "../util/util.js";
@@ -142,26 +144,33 @@ const Profile = () => {
                 <h1 className="text-2xl font-semibold mb-4">Profile</h1>
                 <div className="grid gap-4 xl:grid-cols-2 items-start">
                     {/* The first page of the passbook: whose it is. */}
-                    <section className="bg-white border border-purple-600">
-                        <div className="flex items-center gap-4 px-6 py-5 bg-purple-600 text-white">
+                    <section className="book">
+                        <div className="flex items-center gap-4 px-4 sm:px-6 py-4 border-b-2 border-purple-600 text-purple-800">
                             <Logo className="h-14 w-14" />
-                            <p className="font-semibold text-xl leading-tight">Money Manager<span className="block text-sm font-normal">Passbook</span></p>
+                            <p className="font-bold text-2xl leading-tight uppercase">Money Manager
+                                <span className="block text-sm font-semibold normal-case">Passbook</span></p>
                         </div>
-                        <div className="flex flex-col sm:flex-row gap-6 p-6">
-                            <div className="flex flex-col items-center gap-2 shrink-0">
-                                <img src={user?.profileImageUrl || `https://api.dicebear.com/7.x/initials/svg?backgroundColor=1D4E89&seed=${user?.fullName}`}
-                                     alt="Your photo" className="w-32 h-40 object-cover border border-[#7D8FA6]" />
+                        <div className="flex flex-col sm:flex-row-reverse gap-6 px-4 sm:px-6 py-5">
+                            <div className="flex flex-col items-center gap-3 shrink-0">
+                                <div className="relative">
+                                    <img src={user?.profileImageUrl || `https://api.dicebear.com/7.x/initials/svg?backgroundColor=1D4E89&seed=${user?.fullName}`}
+                                         alt="Your photo" className="w-32 h-40 object-cover border border-[#7D8FA6]" />
+                                    <Logo className="absolute -left-7 -bottom-4 h-16 w-16 text-purple-700 opacity-80 pointer-events-none" />
+                                </div>
                                 <button onClick={() => setModal("photo")} className="text-sm text-purple-700 underline cursor-pointer py-1">Change photo</button>
                             </div>
-                            <dl className="grow min-w-0">
-                                {[["Account holder", user?.fullName], ["Email", user?.email], ["Member since", formatDate(user?.createdAt) || "—"]].map(([term, value]) => (
-                                    <div key={term} className="py-3 border-b border-[#C9D8E6]">
-                                        <dt className="text-[13px] text-gray-600">{term}</dt>
-                                        <dd className="dot text-lg break-words">{value}</dd>
+                            <dl className="dot grow min-w-0 text-[15px]">
+                                {[["Account No.", accountNumber(user?.id)], ["Name", user?.fullName], ["Email", user?.email],
+                                    ["Date of issue", formatDate(user?.createdAt) || "—"]].map(([term, value]) => (
+                                    <div key={term} className="grid grid-cols-[8.5rem_1ch_minmax(0,1fr)] gap-x-2 py-2.5 border-b border-[#C9D8E6] uppercase">
+                                        <dt>{term}</dt>
+                                        <span aria-hidden="true">:</span>
+                                        <dd className={`break-words ${term === "Email" ? "normal-case break-all" : ""}`}>{value}</dd>
                                     </div>
                                 ))}
                             </dl>
                         </div>
+                        <PageTurn page="/profile" />
                     </section>
 
                     <section className="panel">

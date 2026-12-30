@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import axiosConfig from "../util/axiosConfig.jsx";
 import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
+import { useAppContext } from "../context/AppContext.jsx";
 import { formatDate, formatMoney } from "../util/util.js";
 
 const Filter = () => {
@@ -20,6 +21,9 @@ const Filter = () => {
     const [transactions, setTransactions] = useState([]);
     const [loading, setLoading] = useState(false);
     const [downloadLoading, setDownloadLoading] = useState(false);
+    const [mail, setMail] = useState({}); // report kind -> what its email button says
+    const {user} = useAppContext();
+    const sending = Object.values(mail).includes("Sending…");
 
     const PAGE_SIZE = 100;
 
@@ -74,13 +78,20 @@ const Filter = () => {
         return error.response?.data?.message || "Failed to download report";
     };
 
-    const report = async (kind, byEmail) => {
+    const emailReport = async (kind) => {
+        const say = (text) => setMail((current) => ({...current, [kind]: text}));
+        say("Sending…");
         try {
-            if (byEmail) {
-                await axiosConfig.post(kind === "income" ? API_ENDPOINTS.EMAIL_INCOME_EXCEL : API_ENDPOINTS.EMAIL_EXPENSE_EXCEL);
-                toast.success("Report sent to your email");
-                return;
-            }
+            await axiosConfig.post(kind === "income" ? API_ENDPOINTS.EMAIL_INCOME_EXCEL : API_ENDPOINTS.EMAIL_EXPENSE_EXCEL);
+            say(`Sent to ${user?.email || "your email"}`);
+        } catch (error) {
+            say("");
+            toast.error(error.response?.data?.message || "Failed to send report");
+        }
+    };
+
+    const download = async (kind) => {
+        try {
             const url = kind === "income" ? API_ENDPOINTS.DOWNLOAD_INCOME_EXCEL : API_ENDPOINTS.DOWNLOAD_EXPENSE_EXCEL;
             const {data: blob} = await axiosConfig.get(url, {responseType: "blob"});
             const link = document.createElement("a");
@@ -256,13 +267,16 @@ const Filter = () => {
                         <section className="panel">
                             <h2 className="panel-head">Excel reports</h2>
                             <ul className="text-sm">
-                                {[["income", "All income"], ["expense", "All expenses"]].map(([kind, name]) => (
-                                    <li key={kind} className="flex items-center gap-2 px-4 min-h-12 border-b border-[#C9D8E6]">
+                                {[["income", "This month's income"], ["expense", "This month's expenses"]].map(([kind, name]) => (
+                                    <li key={kind} aria-live="polite" className="flex flex-wrap items-center justify-end gap-x-2 px-4 min-h-12 border-b border-[#C9D8E6]">
                                         <span className="grow">{name}</span>
-                                        <button onClick={() => report(kind, false)} aria-label={`Download ${kind} report`} title="Download"
+                                        <button onClick={() => download(kind)} aria-label={`Download ${kind} report`} title="Download"
                                                 className="press p-3 text-purple-700 cursor-pointer"><Download size={16} /></button>
-                                        <button onClick={() => report(kind, true)} aria-label={`Email ${kind} report`} title="Email to me"
-                                                className="press p-3 -mr-3 text-purple-700 cursor-pointer"><Mail size={16} /></button>
+                                        <button onClick={() => emailReport(kind)} disabled={sending} aria-label={mail[kind] || `Email ${kind} report`} title="Email to me"
+                                                className="press flex items-center gap-2 min-w-0 p-3 -mr-3 text-purple-700 cursor-pointer disabled:opacity-60 disabled:cursor-default">
+                                            <Mail size={16} className="shrink-0" />
+                                            {mail[kind] && <span className="text-left break-all">{mail[kind]}</span>}
+                                        </button>
                                     </li>
                                 ))}
                             </ul>

@@ -1,6 +1,6 @@
 // Run: node src/util/passbook.check.js
 import assert from "node:assert/strict";
-import { guessCategory, monthTotals, parseLine, passbookRows, shiftMonth } from "./passbook.js";
+import { accountNumber, guessCategory, monthTotals, parseLine, passbookRows, shiftMonth } from "./passbook.js";
 
 assert.deepEqual(parseLine("250 swiggy"), { type: "expense", amount: 250, name: "Swiggy", daysAgo: 0 });
 assert.deepEqual(parseLine("+1,200.50 refund yesterday"), { type: "income", amount: 1200.5, name: "Refund", daysAgo: 1 });
@@ -27,4 +27,9 @@ assert.equal(guessCategory("Chocolate", heads, []), "");
 assert.equal(guessCategory("Parent gift", heads, []), "");
 assert.equal(guessCategory("Ola ride", heads, []), 1);
 assert.equal(guessCategory("Snacks", heads, []), 3);
+// a lone unrelated category is not used: the entry goes under "Other"
+assert.equal(guessCategory("Gift", [{ id: 1, name: "Food" }], []), "");
+assert.equal(guessCategory("Gift", [{ id: 1, name: "Food" }, { id: 9, name: "OTHER" }], []), 9);
+assert.equal(accountNumber(7), "MM 0000 0007");
+assert.equal(accountNumber(123456789), "MM 12345 6789");
 console.log("passbook check ok");

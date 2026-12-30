@@ -8,6 +8,7 @@ const Login = lazy(() => import("./pages/Login.jsx"));
 const Signup = lazy(() => import("./pages/Signup.jsx"));
 const Passbook = lazy(() => import("./pages/Passbook.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
+const About = lazy(() => import("./pages/About.jsx"));
 const Activate = lazy(() => import("./pages/Activate.jsx"));
 const Category = lazy(() => import("./pages/Category.jsx"));
 const Filter = lazy(() => import("./pages/Filter.jsx"));
@@ -110,6 +111,15 @@ const App = () => {
                     element={
                         <ProtectedRoute>
                             <Profile />
+                        </ProtectedRoute>
+                    }
+                />
+
+                <Route
+                    path="/about"
+                    element={
+                        <ProtectedRoute>
+                            <About />
                         </ProtectedRoute>
                     }
                 />

@@ -3,6 +3,8 @@ import {Link} from "react-router";
 import toast from "react-hot-toast";
 import Dashboard from "../components/Dashboard.jsx";
 import Modal from "../components/Modal.jsx";
+import PageTurn from "../components/PageTurn.jsx";
+import SaveStamp from "../components/SaveStamp.jsx";
 import {Charts, Totals} from "../components/Summary.jsx";
 import EditExpenseForm from "../components/EditExpenseForm.jsx";
 import EditIncomeForm from "../components/EditIncomeForm.jsx";
@@ -23,6 +25,8 @@ const fetchAll = async (type) => {
     }
 };
 
+const NEW_OTHER = 0; // the "Other" head that does not exist yet; real ids start at 1
+const isOther = (c) => c.name.toLowerCase() === "other";
 const deleteUrl = (e) => (e.type === "income" ? API_ENDPOINTS.DELETE_INCOME : API_ENDPOINTS.DELETE_EXPENSE)(e.id);
 const errorText = (error, fallback) => error.response?.data?.message || fallback;
 
@@ -86,8 +90,9 @@ const Passbook = () => {
     const parsed = line.trim() ? parseLine(line) : null;
     const draft = parsed && !parsed.error && kind ? {...parsed, type: kind} : parsed;
     const heads = draft && !draft.error && data ? data.categories[draft.type] : [];
-    const headId = heads.some((c) => c.id === head) ? head
-        : draft && !draft.error ? guessCategory(draft.name, heads, shown.filter((r) => r.type === draft.type)) : "";
+    const hasOther = heads.some(isOther);
+    const headId = heads.some((c) => c.id === head) || (head === NEW_OTHER && !hasOther) ? head
+        : draft && !draft.error ? guessCategory(draft.name, heads, shown.filter((r) => r.type === draft.type)) || NEW_OTHER : "";
 
     const offerUndo = (text, run) => {
         clearTimeout(undoTimer.current);
@@ -112,6 +117,7 @@ const Passbook = () => {
 
     const remove = (entry) => {
         commitDelete();
+        if (entry.key === printed) setPrinted("");
         setHidden((h) => new Set(h).add(entry.key));
         pending.current = {entry, token: localStorage.getItem("token"), timer: setTimeout(commitDelete, 5000)};
         offerUndo(`Deleted ${entry.name}`, () => {
@@ -121,18 +127,26 @@ const Passbook = () => {
         });
     };
 
+    // Asks the server first, in case "Other" was made on another device since the page opened.
+    const otherHead = async (type) => {
+        const {data: list} = await axiosConfig.get(API_ENDPOINTS.GET_CATEGORY_BY_TYPE(type.toUpperCase()));
+        const other = list.find(isOther)
+            ?? (await axiosConfig.post(API_ENDPOINTS.ADD_CATEGORY, {name: "Other", type: type.toUpperCase()})).data;
+        setData((d) => ({...d, categories: {...d.categories, [type]: [...list.filter((c) => c.id !== other.id), other]}}));
+        return other.id;
+    };
+
     const add = async (e) => {
         e.preventDefault();
         if (saving || !data) return;
         if (!draft || draft.error) { toast.error(draft?.error || "Type an amount and a name"); return; }
-        if (!headId) { toast.error(heads.length ? "Choose a head" : `Make an ${draft.type} category first`); return; }
         setSaving(true);
         try {
             const url = draft.type === "income" ? API_ENDPOINTS.ADD_INCOME : API_ENDPOINTS.ADD_EXPENSE;
             const {data: saved} = await axiosConfig.post(url, {
                 name: draft.name,
                 amount: draft.amount,
-                categoryId: headId,
+                categoryId: headId === NEW_OTHER ? await otherHead(draft.type) : headId,
                 // no date means "now" on the server
                 ...(draft.daysAgo && {date: new Date(Date.now() - 864e5).toLocaleDateString("en-CA")}),
             });
@@ -207,14 +221,10 @@ const Passbook = () => {
                                 <option value="expense">Spending</option>
                                 <option value="income">Money in</option>
                             </select>
-                            {heads.length ? (
-                                <select value={headId} onChange={(e) => setHead(Number(e.target.value))} aria-label="Head" className="field py-1">
-                                    <option value="" disabled>Choose a head</option>
-                                    {heads.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                </select>
-                            ) : (
-                                <Link to="/category" className="underline text-purple-700">Make an {draft.type} category first</Link>
-                            )}
+                            <select value={headId} onChange={(e) => setHead(Number(e.target.value))} aria-label="Head" className="field py-1">
+                                {heads.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                {!hasOther && <option value={NEW_OTHER}>Other</option>}
+                            </select>
                         </div>
                     )}
                 </div>
@@ -233,10 +243,10 @@ const Passbook = () => {
                     {/* shortcut: every entry is drawn at once; page the list if passbooks reach a few thousand rows */}
                     {shown.map((r) => (
                         <div key={r.key} className={`row ${r.key === printed ? "print" : ""}`}>
-                            <span className="c-date dot">{formatDate(r.date.slice(0, 10))}</span>
+                            <span className="c-date">{formatDate(r.date.slice(0, 10))}</span>
                             <button onClick={() => setEditing(r)} className="c-what uppercase text-left truncate cursor-pointer"
                                     aria-label={`Edit ${r.name}`}>{r.name}</button>
-                            <span className="c-head truncate text-gray-600">{r.categoryName}</span>
+                            <span className="c-head truncate text-gray-700">{r.categoryName}</span>
                             <span className="c-wd text-[#8A1C1C]">{r.type === "expense" && <><i className="not-italic sm-only">-</i>{formatMoney(r.amount)}</>}</span>
                             <span className="c-dp text-[#1F6B3A]">{r.type === "income" && <><i className="not-italic sm-only">+</i>{formatMoney(r.amount)}</>}</span>
                             <span className="c-bal">{formatMoney(r.balance)}</span>
@@ -244,6 +254,7 @@ const Passbook = () => {
                                     aria-label={`Delete ${r.name}`}>×</button>
                         </div>
                     ))}
+                    <PageTurn page="/dashboard" />
                 </section>
 
                 <p className="mt-3 text-sm">
@@ -252,6 +263,9 @@ const Passbook = () => {
                 </div>
                 {data && <div id="charts" className="min-w-0 scroll-mt-4 min-[1400px]:col-start-2 min-[1400px]:row-start-2"><Charts rows={shown} /></div>}
                 </div>
+
+                {/* A new key each save, so it lands again. */}
+                {shown.some((r) => r.key === printed) && <SaveStamp key={printed} />}
 
                 {undo && (
                     <div role="status" className="pop fixed bottom-24 lg:bottom-4 inset-x-4 sm:left-auto sm:w-96 z-40 flex items-center justify-between gap-3 bg-gray-900 text-white rounded px-4 py-3">
