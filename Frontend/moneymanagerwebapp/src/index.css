@@ -49,6 +49,7 @@ body {
   @apply text-white bg-purple-600;
 }
 .field { @apply border border-[#7D8FA6] rounded bg-white px-3 py-2 outline-none focus:ring-2 focus:ring-purple-400; }
+/* The printer's font: for what is recorded (dates, names, amounts). Headings, buttons and forms stay plain. */
 .dot { font-family: 'Doto', 'DotGothic16', monospace; font-weight: 900; }
 
 /* Passbook page: punched holes down the left */

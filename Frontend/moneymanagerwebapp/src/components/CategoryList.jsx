@@ -18,7 +18,7 @@ const CategoryList = ({categories = [], onAddCategory, onEditCategory, onDeleteC
                                         ? <img loading="lazy" src={category.icon} alt="" className="w-7 h-7 object-contain" />
                                         : category.icon || <Tag size={18} strokeWidth={1.5} className="text-gray-500" />}
                                 </span>
-                                <span className="grow min-w-0 truncate font-semibold">{category.name}</span>
+                                <span className="dot uppercase grow min-w-0 truncate">{category.name}</span>
                                 <button onClick={() => onEditCategory(category)} aria-label={`Edit ${category.name}`}
                                         className="press p-3 text-purple-700 cursor-pointer"><Pencil size={16} strokeWidth={1.5} /></button>
                                 <button onClick={() => onDeleteCategory(category)} aria-label={`Delete ${category.name}`}

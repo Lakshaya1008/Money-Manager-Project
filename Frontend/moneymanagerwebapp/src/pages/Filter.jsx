@@ -107,6 +107,7 @@ const Filter = () => {
     const total = transactions.reduce((paise, t) => paise + Math.round(t.amount * 100), 0) / 100;
     const signed = (amount) => `${applied.type === "income" ? "+" : "-"}₹${formatMoney(amount)}`;
     // The amount column is as wide as its longest figure, so none breaks or spills out. Names give up the room.
+    // The print font's characters are all 0.6 of the font size wide.
     const longest = transactions.reduce((most, t) => Math.max(most, signed(t.amount).length), 8);
     const field = "field w-full";
     const label = "block text-sm font-medium mb-1";
@@ -236,19 +237,18 @@ const Filter = () => {
                                         <th className="px-4 py-2 w-36 hidden sm:table-cell">Date</th>
                                         <th className="px-4 py-2">Particulars</th>
                                         <th className="px-4 py-2 hidden md:table-cell w-1/5">Head</th>
-                                        {/* 1ch is one figure at the size the amounts are printed in */}
-                                        <th className="px-4 py-2 text-right text-base" style={{width: `calc(${longest}ch + 2rem)`}}>
+                                        <th className="px-4 py-2 text-right text-base" style={{width: `calc(${longest * .6}em + 2rem)`}}>
                                             <span className="text-[13px]">Amount</span></th>
                                     </tr>
                                 </thead>
-                                <tbody>
+                                <tbody className="dot uppercase">
                                     {transactions.map((t) => (
                                         <tr key={t.id} className="border-b border-[#C9D8E6]">
                                             <td className="px-4 py-3 text-sm whitespace-nowrap hidden sm:table-cell">{formatDate(t.date)}</td>
-                                            <td className="px-4 py-3 truncate font-semibold">{t.name}
-                                                <span className="block sm:hidden text-[13px] font-normal text-gray-600">{formatDate(t.date)}</span></td>
-                                            <td className="px-4 py-3 truncate text-gray-600 hidden md:table-cell">{t.categoryName}</td>
-                                            <td className={`px-4 py-3 text-right font-semibold whitespace-nowrap ${applied.type === "income" ? "text-[#1F6B3A]" : "text-[#8A1C1C]"}`}>
+                                            <td className="px-4 py-3 truncate">{t.name}
+                                                <span className="block sm:hidden text-[13px] text-gray-600">{formatDate(t.date)}</span></td>
+                                            <td className="px-4 py-3 text-sm truncate text-gray-600 hidden md:table-cell">{t.categoryName}</td>
+                                            <td className={`px-4 py-3 text-right whitespace-nowrap ${applied.type === "income" ? "text-[#1F6B3A]" : "text-[#8A1C1C]"}`}>
                                                 {signed(t.amount)}</td>
                                         </tr>
                                     ))}
@@ -257,7 +257,7 @@ const Filter = () => {
                         )}
                         {transactions.length > 0 && (
                             <p className="flex justify-between gap-3 px-4 py-3 bg-purple-50 font-semibold">
-                                <span>Total shown</span><span>₹{formatMoney(total)}</span>
+                                <span>Total shown</span><span className="dot">₹{formatMoney(total)}</span>
                             </p>
                         )}
                         {loading && <p className="p-4 text-gray-600">Loading entries…</p>}

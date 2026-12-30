@@ -30,7 +30,7 @@ export const Totals = ({rows}) => {
         <div className="panel tabular-nums">
             <div className="px-4 py-3 bg-purple-600 text-white">
                 <p className="text-[13px]">Balance, all time</p>
-                <p className="font-semibold text-3xl break-words">₹{formatMoney(rows[0]?.balance ?? 0)}</p>
+                <p className="dot text-3xl break-words">₹{formatMoney(rows[0]?.balance ?? 0)}</p>
             </div>
             <div className="flex items-center justify-between px-1.5 border-b border-[#C9D8E6]">
                 <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} disabled={month <= first}
@@ -45,7 +45,7 @@ export const Totals = ({rows}) => {
                 {[["Income", income, "text-[#1F6B3A]"], ["Spent", expense, "text-[#8A1C1C]"]].map(([label, value, color]) => (
                     <div key={label} className="flex items-baseline justify-between gap-3 px-4 py-2 border-b last:border-b-0 border-[#C9D8E6]">
                         <dt className="text-sm text-gray-600">{label}</dt>
-                        <dd className={`font-semibold text-lg break-words min-w-0 ${color}`}>₹{formatMoney(value)}</dd>
+                        <dd className={`dot text-lg break-words min-w-0 ${color}`}>₹{formatMoney(value)}</dd>
                     </div>
                 ))}
             </dl>
