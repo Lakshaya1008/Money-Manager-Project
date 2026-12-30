@@ -26,7 +26,7 @@ const CustomLineChart = ({ data, color = "#875cf5", gradientId = "chartGradient"
                 }
                 acc[categoryName].totalAmount += amount;
                 return acc;
-            }, {});
+            }, Object.create(null)); // "constructor" is a fine category name
 
             const categoriesInTooltip = Object.values(groupedItemsForTooltip);
 

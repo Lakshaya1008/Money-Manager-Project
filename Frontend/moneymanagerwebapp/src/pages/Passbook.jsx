@@ -3,26 +3,19 @@ import {Link} from "react-router";
 import toast from "react-hot-toast";
 import Dashboard from "../components/Dashboard.jsx";
 import Modal from "../components/Modal.jsx";
+import PageTurn from "../components/PageTurn.jsx";
+import SaveStamp from "../components/SaveStamp.jsx";
 import {Charts, Totals} from "../components/Summary.jsx";
 import EditExpenseForm from "../components/EditExpenseForm.jsx";
 import EditIncomeForm from "../components/EditIncomeForm.jsx";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {formatDate, formatMoney} from "../util/util.js";
-import {guessCategory, parseLine, passbookRows} from "../util/passbook.js";
+import {NEW_OTHER, allEntries, chooseHead, isOther, moneyColumns, parseLine, passbookRows, sameEntry} from "../util/passbook.js";
+import {deleteOnLeave} from "../util/leaveDelete.js";
 import {useUser} from "../hooks/useUser.jsx";
 
-const PAGE_SIZE = 500; // the most /filter returns at once
-const fetchAll = async (type) => {
-    const all = [];
-    for (let page = 0; ; page++) {
-        const {data} = await axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS,
-            {type, startDate: "2000-01-01", sortOrder: "desc", size: PAGE_SIZE, page});
-        all.push(...data);
-        if (data.length < PAGE_SIZE) return all;
-    }
-};
-
+const fetchAll = (type) => allEntries((filter) => axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, filter), type);
 const deleteUrl = (e) => (e.type === "income" ? API_ENDPOINTS.DELETE_INCOME : API_ENDPOINTS.DELETE_EXPENSE)(e.id);
 const errorText = (error, fallback) => error.response?.data?.message || fallback;
 
@@ -31,8 +24,7 @@ const Passbook = () => {
     const [data, setData] = useState(null); // {incomes, expenses, categories: {income, expense}}
     const [failed, setFailed] = useState(false);
     const [line, setLine] = useState("");
-    const [head, setHead] = useState("");
-    const [kind, setKind] = useState(""); // "income" or "expense" when the user overrules the guess
+    const [picks, setPicks] = useState({}); // {kind, head} when the user overrules a guess
     const [saving, setSaving] = useState(false);
     const [hidden, setHidden] = useState(() => new Set());
     const [printed, setPrinted] = useState("");
@@ -63,7 +55,9 @@ const Passbook = () => {
         if (!p) return;
         pending.current = null;
         clearTimeout(p.timer);
-        fetch(deleteUrl(p.entry), {method: "DELETE", keepalive: true, headers: {Authorization: `Bearer ${p.token}`}});
+        deleteOnLeave(
+            () => fetch(deleteUrl(p.entry), {method: "DELETE", keepalive: true, headers: {Authorization: `Bearer ${p.token}`}}),
+            () => toast.error(`Could not delete ${p.entry.name}. It is still in your passbook.`));
     };
 
     useEffect(() => {
@@ -84,10 +78,13 @@ const Passbook = () => {
         rows.filter((r) => r.type === "income"), rows.filter((r) => r.type === "expense")), [rows]);
 
     const parsed = line.trim() ? parseLine(line) : null;
-    const draft = parsed && !parsed.error && kind ? {...parsed, type: kind} : parsed;
+    const draft = parsed && !parsed.error && picks.kind ? {...parsed, type: picks.kind} : parsed;
     const heads = draft && !draft.error && data ? data.categories[draft.type] : [];
-    const headId = heads.some((c) => c.id === head) ? head
-        : draft && !draft.error ? guessCategory(draft.name, heads, shown.filter((r) => r.type === draft.type)) : "";
+    const hasOther = heads.some(isOther);
+    const headId = draft && !draft.error
+        ? chooseHead(picks.head, draft.name, heads, shown.filter((r) => r.type === draft.type)) : "";
+    const columns = useMemo(() => moneyColumns(shown), [shown]);
+    const pick = (key, value) => setPicks((p) => ({...p, [key]: value}));
 
     const offerUndo = (text, run) => {
         clearTimeout(undoTimer.current);
@@ -112,6 +109,7 @@ const Passbook = () => {
 
     const remove = (entry) => {
         commitDelete();
+        if (entry.key === printed) setPrinted("");
         setHidden((h) => new Set(h).add(entry.key));
         pending.current = {entry, token: localStorage.getItem("token"), timer: setTimeout(commitDelete, 5000)};
         offerUndo(`Deleted ${entry.name}`, () => {
@@ -121,25 +119,34 @@ const Passbook = () => {
         });
     };
 
+    // Asks the server first, in case "Other" was made on another device since the page opened.
+    const otherHead = async (type) => {
+        const {data: list} = await axiosConfig.get(API_ENDPOINTS.GET_CATEGORY_BY_TYPE(type.toUpperCase()));
+        const other = list.find(isOther)
+            ?? (await axiosConfig.post(API_ENDPOINTS.ADD_CATEGORY, {name: "Other", type: type.toUpperCase()})).data;
+        setData((d) => ({...d, categories: {...d.categories, [type]: [...list.filter((c) => c.id !== other.id), other]}}));
+        return other.id;
+    };
+
     const add = async (e) => {
         e.preventDefault();
         if (saving || !data) return;
         if (!draft || draft.error) { toast.error(draft?.error || "Type an amount and a name"); return; }
-        if (!headId) { toast.error(heads.length ? "Choose a head" : `Make an ${draft.type} category first`); return; }
+        const sent = line;
         setSaving(true);
         try {
             const url = draft.type === "income" ? API_ENDPOINTS.ADD_INCOME : API_ENDPOINTS.ADD_EXPENSE;
             const {data: saved} = await axiosConfig.post(url, {
                 name: draft.name,
                 amount: draft.amount,
-                categoryId: headId,
+                categoryId: headId === NEW_OTHER ? await otherHead(draft.type) : headId,
                 // no date means "now" on the server
                 ...(draft.daysAgo && {date: new Date(Date.now() - 864e5).toLocaleDateString("en-CA")}),
             });
             const entry = {...saved, type: draft.type, key: `${draft.type}-${saved.id}`};
-            setLine("");
-            setHead("");
-            setKind("");
+            // anything typed while this was saving stays
+            setLine((current) => (current === sent ? "" : current));
+            setPicks((p) => (p === picks ? {} : p));
             setPrinted(entry.key);
             const list = draft.type === "income" ? "incomes" : "expenses";
             setData((d) => ({...d, [list]: [...d[list], saved]}));
@@ -160,10 +167,12 @@ const Passbook = () => {
 
     const saveEdit = async (changes) => {
         const url = editing.type === "income" ? API_ENDPOINTS.UPDATE_INCOME : API_ENDPOINTS.UPDATE_EXPENSE;
+        const list = editing.type === "income" ? "incomes" : "expenses";
         try {
-            await axiosConfig.put(url(editing.id), changes);
+            // Only the edited row is replaced: reading everything again could overwrite an entry added meanwhile.
+            const {data: saved} = await axiosConfig.put(url(editing.id), changes);
+            setData((d) => ({...d, [list]: d[list].map((x) => (x.id === saved.id ? saved : x))}));
             setEditing(null);
-            load();
         } catch (error) {
             toast.error(errorText(error, "Could not save the change"));
         }
@@ -184,9 +193,11 @@ const Passbook = () => {
                 {/* On small screens the entry line stays at the bottom, so you can add from anywhere. */}
                 <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col-reverse gap-2 bg-white border-t border-[#1D4E89] p-3 lg:static lg:flex-col lg:bg-transparent lg:border-0 lg:p-0">
                 <form onSubmit={add} className="flex gap-2">
-                    <input value={line} onChange={(e) => { setLine(e.target.value); if (!e.target.value) setKind(""); }} placeholder="250 swiggy"
+                    <input value={line} onChange={(e) => { if (!sameEntry(line, e.target.value)) setPicks({}); setLine(e.target.value); }} placeholder="250 swiggy"
                            aria-label="New entry" className="field grow min-w-0 text-xl" autoComplete="off" />
-                    <button className="press bg-purple-700 text-white rounded px-5 font-semibold cursor-pointer">Add</button>
+                    <button disabled={saving} className="press bg-purple-700 text-white rounded px-5 font-semibold cursor-pointer disabled:opacity-60">
+                        {saving ? "Saving…" : "Add"}
+                    </button>
                 </form>
                 <div className="text-sm text-gray-600 lg:min-h-12" aria-live="polite">
                     {!draft && (
@@ -203,24 +214,20 @@ const Passbook = () => {
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <span><b>{draft.name}</b> · ₹{formatMoney(draft.amount)}
                                 {draft.daysAgo ? " · yesterday" : ""}</span>
-                            <select value={draft.type} onChange={(e) => setKind(e.target.value)} aria-label="Money in or spending" className="field py-1">
+                            <select value={draft.type} onChange={(e) => pick("kind", e.target.value)} aria-label="Money in or spending" className="field py-1">
                                 <option value="expense">Spending</option>
                                 <option value="income">Money in</option>
                             </select>
-                            {heads.length ? (
-                                <select value={headId} onChange={(e) => setHead(Number(e.target.value))} aria-label="Head" className="field py-1">
-                                    <option value="" disabled>Choose a head</option>
-                                    {heads.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                </select>
-                            ) : (
-                                <Link to="/category" className="underline text-purple-700">Make an {draft.type} category first</Link>
-                            )}
+                            <select value={headId} onChange={(e) => pick("head", Number(e.target.value))} aria-label="Head" className="field py-1">
+                                {heads.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                {!hasOther && <option value={NEW_OTHER}>Other</option>}
+                            </select>
                         </div>
                     )}
                 </div>
                 </div>
 
-                <section className="book lg:mt-2">
+                <section className="book lg:mt-2" style={{"--money-col": `${columns.amount}px`, "--balance-col": `${columns.balance}px`}}>
                     <p className="px-3 py-2 text-[13px] text-gray-600">Newest entry first</p>
                     <div className="row row-head" aria-hidden="true">
                         <span className="c-date">Date</span><span className="c-what">Particulars</span><span className="c-head">Head</span>
@@ -233,10 +240,10 @@ const Passbook = () => {
                     {/* shortcut: every entry is drawn at once; page the list if passbooks reach a few thousand rows */}
                     {shown.map((r) => (
                         <div key={r.key} className={`row ${r.key === printed ? "print" : ""}`}>
-                            <span className="c-date dot">{formatDate(r.date.slice(0, 10))}</span>
+                            <span className="c-date">{formatDate(r.date.slice(0, 10))}</span>
                             <button onClick={() => setEditing(r)} className="c-what uppercase text-left truncate cursor-pointer"
                                     aria-label={`Edit ${r.name}`}>{r.name}</button>
-                            <span className="c-head truncate text-gray-600">{r.categoryName}</span>
+                            <span className="c-head truncate text-gray-700">{r.categoryName}</span>
                             <span className="c-wd text-[#8A1C1C]">{r.type === "expense" && <><i className="not-italic sm-only">-</i>{formatMoney(r.amount)}</>}</span>
                             <span className="c-dp text-[#1F6B3A]">{r.type === "income" && <><i className="not-italic sm-only">+</i>{formatMoney(r.amount)}</>}</span>
                             <span className="c-bal">{formatMoney(r.balance)}</span>
@@ -244,6 +251,7 @@ const Passbook = () => {
                                     aria-label={`Delete ${r.name}`}>×</button>
                         </div>
                     ))}
+                    <PageTurn page="/dashboard" />
                 </section>
 
                 <p className="mt-3 text-sm">
@@ -252,6 +260,9 @@ const Passbook = () => {
                 </div>
                 {data && <div id="charts" className="min-w-0 scroll-mt-4 min-[1400px]:col-start-2 min-[1400px]:row-start-2"><Charts rows={shown} /></div>}
                 </div>
+
+                {/* A new key each save, so it lands again. */}
+                {shown.some((r) => r.key === printed) && <SaveStamp key={printed} />}
 
                 {undo && (
                     <div role="status" className="pop fixed bottom-24 lg:bottom-4 inset-x-4 sm:left-auto sm:w-96 z-40 flex items-center justify-between gap-3 bg-gray-900 text-white rounded px-4 py-3">

@@ -1,3 +1,5 @@
+import { formatMoney } from "./util.js";
+
 // One typed line -> entry draft. Same limits as the backend: name 1-255, amount 0.01 and up, 12+2 digits.
 const WORDS = {
     Food: /\b(?:swiggy|zomato|food|chai|coffee|lunch|dinner|breakfast|grocer(?:y|ies)|milk|snack|biryani|pizza)s?\b/,
@@ -6,33 +8,94 @@ const WORDS = {
     Shopping: /\b(?:amazon|flipkart|myntra|shoe|shirt|clothes|shopping)s?\b/,
     Salary: /\b(?:salary|stipend|payslip)s?\b/,
 };
-const INCOME = /salary|stipend|payslip|refund|cashback|received|interest|freelance/;
+// These words mean money in, unless another says the money went out: "maid salary", "loan interest".
+const INCOME = /\b(?:salary|salaries|stipend|payslip|refund(?:ed)?|cashback|received|interest|freelance)s?\b/;
+const SPENDING = /\b(?:maid|driver|cook|nanny|gardener|watchman|loan|emi|paid|advance)s?\b/;
 
 export function parseLine(line) {
     let text = String(line || "").trim();
     let daysAgo = 0;
     if (/\byesterday\b/i.test(text)) { daysAgo = 1; text = text.replace(/\byesterday\b/i, " "); }
-    const m = text.match(/(^|\s)(\+)?₹?(\d[\d,]*(\.\d+)?)(?=\s|$)/);
-    if (!m) return { error: "Add an amount, like 250 swiggy" };
-    const amount = Math.round(Number(m[3].replace(/,/g, "")) * 100) / 100;
+    const numbers = [...text.matchAll(/(^|\s)(\+)?((?:₹|rs\.?)\s*)?(\d[\d,]*(\.\d+)?)(?=\s|$)/gi)];
+    if (!numbers.length) return { error: "Add an amount, like 250 swiggy" };
+    // A ₹, rs or + says which number is the money. Without one it is the first, if that is also the biggest.
+    const value = (n) => Number(n[4].replace(/,/g, ""));
+    const marked = numbers.filter((n) => n[2] || n[3]);
+    const first = numbers.every((n, i) => i === 0 || value(n) < value(numbers[0])) ? numbers[0] : null;
+    const m = marked.length === 1 ? marked[0] : marked.length ? null : first;
+    if (!m) return { error: "Which number is the amount? Put ₹ or rs before it, like 2 coffee rs 120" };
+    const amount = Math.round(value(m) * 100) / 100;
     if (!(amount >= 0.01) || amount >= 1e12) return { error: "Use an amount from 0.01 up to 12 digits" };
     let name = (text.slice(0, m.index) + " " + text.slice(m.index + m[0].length)).replace(/\s+/g, " ").trim();
     if (!name) return { error: "Add a name, like 250 swiggy" };
     if (name.length > 255) return { error: "Keep the name under 255 characters" };
-    const type = m[2] || INCOME.test(name.toLowerCase()) ? "income" : "expense";
+    const lower = name.toLowerCase();
+    const type = m[2] || (INCOME.test(lower) && !SPENDING.test(lower)) ? "income" : "expense";
     return { type, amount, name: name[0].toUpperCase() + name.slice(1), daysAgo };
 }
 
-// Picks one of the user's own categories; "" means the user has to choose.
+// Picks one of the user's own categories; "" means none fits, so it goes under "Other".
 export function guessCategory(name, categories, pastEntries) {
     const lower = name.toLowerCase();
     const byName = (wanted) => categories.find((c) => c.name.toLowerCase() === wanted);
     const inLine = categories.find((c) => lower.split(" ").includes(c.name.toLowerCase()));
     const last = pastEntries.find((e) => e.name.toLowerCase() === lower && categories.some((c) => c.id === e.categoryId));
     const word = Object.keys(WORDS).find((k) => WORDS[k].test(lower));
-    const found = inLine?.id ?? last?.categoryId ?? (word && byName(word.toLowerCase())?.id) ?? byName("other")?.id;
-    return found ?? (categories.length === 1 ? categories[0].id : "");
+    return inLine?.id ?? last?.categoryId ?? (word && byName(word.toLowerCase())?.id) ?? byName("other")?.id ?? "";
 }
+
+export const NEW_OTHER = 0; // the "Other" head that does not exist yet; real ids start at 1
+export const isOther = (c) => c.name.toLowerCase() === "other";
+
+// A choice made by hand lasts while the line is being edited. A line cleared, or typed or pasted over,
+// is a new entry: an edit keeps at least half of what was there.
+export function sameEntry(before, after) {
+    const most = Math.min(before.length, after.length);
+    if (!most || (after.length < 2 && before.length > 2)) return false;
+    let start = 0;
+    while (start < most && before[start] === after[start]) start++;
+    let end = 0;
+    while (end < most - start && before.at(-1 - end) === after.at(-1 - end)) end++;
+    return (start + end) * 2 >= most;
+}
+
+// The head an entry is written under. A picked "Other" stays "Other" after it has been made.
+export function chooseHead(picked, name, categories, pastEntries) {
+    if (categories.some((c) => c.id === picked)) return picked;
+    if (picked === NEW_OTHER) return categories.find(isOther)?.id ?? NEW_OTHER;
+    return guessCategory(name, categories, pastEntries) || NEW_OTHER;
+}
+
+export const PAGE_SIZE = 500; // the most /filter returns at once
+
+// Every entry, however old or far ahead: left to itself the server stops at today.
+export async function allEntries(post, type) {
+    const all = [];
+    for (let page = 0; ; page++) {
+        const { data } = await post({ type, startDate: "1900-01-01", endDate: "9999-12-31", sortOrder: "desc", size: PAGE_SIZE, page });
+        all.push(...data);
+        if (data.length < PAGE_SIZE) return all;
+    }
+}
+
+// A Map, so that a category called "constructor" is only a name.
+export function spendingByHead(expenses) {
+    const paise = new Map();
+    for (const e of expenses) paise.set(e.categoryName, (paise.get(e.categoryName) ?? 0) + Math.round(e.amount * 100));
+    return [...paise].map(([name, total]) => ({ name, amount: total / 100 }));
+}
+
+// Doto's characters are all 0.6 of the font size wide. The money columns grow to hold the longest figure.
+export function moneyColumns(rows) {
+    const longest = (field) => rows.reduce((most, r) => Math.max(most, formatMoney(r[field]).length), 0);
+    return {
+        amount: Math.max(104, Math.ceil(longest("amount") * 9) + 4),      // 15px figures
+        balance: Math.max(112, Math.ceil(longest("balance") * 8.4) + 4),  // 14px figures
+    };
+}
+
+// Made up for the passbook's first page. It is not a bank account number.
+export const accountNumber = (id) => `MM ${String(id ?? 0).padStart(8, "0").replace(/(\d{4})$/, " $1")}`;
 
 // month is "2026-12"
 export const shiftMonth = (month, by) => {

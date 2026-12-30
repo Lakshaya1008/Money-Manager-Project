@@ -20,6 +20,8 @@ import in.lakshayajain.moneymanager.service.NotificationService;
 import org.mockito.ArgumentCaptor;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.TextStyle;
+import java.util.Locale;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -317,7 +319,9 @@ class ApiTest {
         assertTrue(body.getValue().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ")
                 .contains("Money in \u20B90 Money out \u20B95 Difference -\u20B95"));
         assertTrue(body.getValue().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ")
-                .contains("Spent this month \u20B95 Balance now -\u20B95"));
+                // the month the report is about, which on the 1st is not the month it arrives in
+                .contains("Spent in " + LocalDate.parse(yesterday).getMonth()
+                        .getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " \u20B95 Balance now -\u20B95"));
 
         String link = body.getValue().substring(body.getValue().indexOf("unsubscribe?token=") + 18);
         String unsubscribe = link.substring(0, link.indexOf('"'));
