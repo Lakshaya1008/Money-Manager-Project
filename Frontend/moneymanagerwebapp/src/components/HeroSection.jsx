@@ -2,6 +2,7 @@ import {useState} from "react";
 import {Link} from "react-router";
 import {formatDate, formatMoney} from "../util/util.js";
 import {parseLine, passbookRows} from "../util/passbook.js";
+import {useSignedIn} from "../hooks/useSignedIn.js";
 
 const START = [
     {id: 1, type: "income", name: "Salary", categoryName: "Salary", amount: 44000, date: "2026-03-01"},
@@ -14,6 +15,7 @@ const HeroSection = () => {
     const [line, setLine] = useState("");
     const [entries, setEntries] = useState(START);
     const [error, setError] = useState("");
+    const signedIn = useSignedIn();
     const rows = passbookRows(entries.filter((e) => e.type === "income"), entries.filter((e) => e.type === "expense"));
 
     const add = (e) => {
@@ -35,7 +37,7 @@ const HeroSection = () => {
                     <p className="text-gray-600 mb-4">
                         Type “250 swiggy” and it goes in, with the balance worked out. See where it went, and take it all to Excel.
                     </p>
-                    <Link to="/signup" className="press inline-block bg-purple-600 text-white px-6 py-3 rounded font-semibold hover:bg-purple-800">
+                    <Link to={signedIn ? "/dashboard" : "/signup"} className="press inline-block bg-purple-600 text-white px-6 py-3 rounded font-semibold hover:bg-purple-800">
                         Open your passbook
                     </Link>
                 </div>

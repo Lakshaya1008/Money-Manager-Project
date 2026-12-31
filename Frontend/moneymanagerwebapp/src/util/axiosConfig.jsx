@@ -68,8 +68,11 @@ axiosConfig.interceptors.response.use(
         ) {
             localStorage.removeItem("token");
             localStorage.removeItem("user");
-            // Redirect to login (avoid import cycle with navigate)
-            if (window.location.pathname !== "/login") {
+            if (window.location.pathname === "/home") {
+                // Anyone may read the home page: it stays, and goes back to offering Sign in.
+                window.dispatchEvent(new Event("session-ended"));
+            } else if (window.location.pathname !== "/login") {
+                // Redirect to login (avoid import cycle with navigate)
                 window.location.href = "/login";
             }
         }
