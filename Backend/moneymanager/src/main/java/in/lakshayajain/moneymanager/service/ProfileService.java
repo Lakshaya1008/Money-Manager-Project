@@ -135,7 +135,7 @@ public class ProfileService {
             return;
         }
         sendLater(profile, "sign-up notice", "You already have a Money Manager account",
-                EmailLayout.page(profile.getFullName(), "You already have an account",
+                EmailLayout.page(activationURL, profile.getFullName(), "You already have an account",
                         EmailLayout.paragraph("Someone signed up with this email. Sign in, or use Forgot password if you need to.")
                                 + EmailLayout.button("Sign in", activationURL + "/login"),
                         "If this was not you, ignore this email. Nothing changed."));
@@ -176,7 +176,7 @@ public class ProfileService {
         String link = activationURL + "/activate?token=" + profile.getActivationToken();
         sendLater(profile, "activation", "Activate your Money Manager account",
                 // no name: whoever signed up chose it, and the address is not proven to be theirs yet
-                EmailLayout.page(null, "Activate your account",
+                EmailLayout.page(activationURL, null, "Activate your account",
                         EmailLayout.paragraph("One step left. This link works for 24 hours.")
                                 + EmailLayout.button("Activate my account", link),
                         "If you did not sign up for Money Manager, ignore this email."));
@@ -205,7 +205,7 @@ public class ProfileService {
             }
             String link = activationURL + "/reset-password?token=" + token;
             sendLater(profile, "reset", "Reset your Money Manager password",
-                    EmailLayout.page(Boolean.TRUE.equals(profile.getIsActive()) ? profile.getFullName() : null, "Reset your password",
+                    EmailLayout.page(activationURL, Boolean.TRUE.equals(profile.getIsActive()) ? profile.getFullName() : null, "Reset your password",
                             EmailLayout.paragraph("This link works for 1 hour, and only the newest one works.")
                                     + EmailLayout.button("Reset my password", link),
                             "If you did not ask for this, ignore this email. Your password stays the same."));

@@ -53,7 +53,7 @@ public class ExcelController {
         List<ExpenseDTO> expenses = expenseService.filterExpenses(startDate, endDate, keyword, sort);
 
         String from = startDate != null ? startDate.toLocalDate().toString() : "all";
-        String to   = endDate   != null ? endDate.toLocalDate().toString()   : "today";
+        String to   = endDate   != null ? endDate.toLocalDate().toString()   : "latest";
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition",
                 "attachment; filename=full_report_" + from + "_to_" + to + ".xlsx");
@@ -81,7 +81,7 @@ public class ExcelController {
         Sort sort = Sort.by(direction, sortField);
 
         String from = startDate != null ? startDate.toLocalDate().toString() : "all";
-        String to   = endDate   != null ? endDate.toLocalDate().toString()   : "today";
+        String to   = endDate   != null ? endDate.toLocalDate().toString()   : "latest";
 
         if ("income".equalsIgnoreCase(type)) {
             List<IncomeDTO> incomes = incomeService.filterIncomes(startDate, endDate, keyword, sort);

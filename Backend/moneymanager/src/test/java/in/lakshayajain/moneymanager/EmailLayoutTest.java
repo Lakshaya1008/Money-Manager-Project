@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EmailLayoutTest {
 
@@ -20,7 +21,14 @@ class EmailLayoutTest {
     }
 
     @Test
+    void theHeaderShowsTheStampFromTheWebsiteAndARupeeSignWhenPicturesAreBlocked() {
+        String html = EmailLayout.page("https://money.test", "Asha", "Hello", "", "");
+        assertTrue(html.contains("<img src=\"https://money.test/email-stamp.png\""));
+        assertTrue(html.contains("alt=\"&#8377;\""));
+    }
+
+    @Test
     void namesCannotAddMarkupToAnEmail() {
-        assertFalse(EmailLayout.page("<img src=x>", "Hello", "", "").contains("<img"));
+        assertFalse(EmailLayout.page("https://money.test", "<img src=x>", "Hello", "", "").contains("<img src=x>"));
     }
 }

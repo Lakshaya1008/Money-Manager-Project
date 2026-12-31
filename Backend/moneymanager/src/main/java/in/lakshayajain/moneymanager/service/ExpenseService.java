@@ -105,7 +105,7 @@ public class ExpenseService {
     @Transactional(readOnly = true)
     public List<ExpenseDTO> filterExpenses(LocalDateTime startDate, LocalDateTime endDate, String keyword, Pageable page) {
         ProfileEntity profile = profileService.getCurrentProfile();
-        DateRange range = DateRange.of(startDate, endDate, clock);
+        DateRange range = DateRange.of(startDate, endDate);
         return expenseRepository.findByProfileIdAndDateBetweenAndNameContainingIgnoreCase(
                         profile.getId(), range.start(), range.end(), keyword != null ? keyword : "", page)
                 .stream().map(this::toDTO).toList();

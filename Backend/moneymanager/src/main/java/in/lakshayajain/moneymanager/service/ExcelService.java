@@ -25,10 +25,12 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -45,6 +47,8 @@ public class ExcelService {
     private static final int HEADER_ROW = 1; // the row above holds the stamp
     private static final int STAMP_SIZE = 48; // pixels, square
     private static final byte[] STAMP = stamp();
+    // Excel counts days from 1900, so an older date can only be written as text, in the same style.
+    private static final DateTimeFormatter OLD_DATE = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);
 
     // Grouped the Indian way (1,25,000). The conditions follow the value on screen, so filtered totals stay right.
     private static final String RUPEES = "[>=10000000]\"₹\"##\\,##\\,##\\,##0.00;"
@@ -124,6 +128,8 @@ public class ExcelService {
                 Cell date = row.createCell(column);
                 if (entry.date() == null) {
                     date.setCellValue("N/A");
+                } else if (entry.date().getYear() < 1900) {
+                    date.setCellValue(entry.date().format(OLD_DATE));
                 } else {
                     date.setCellValue(entry.date().toLocalDate());
                     date.setCellStyle(styles.date);
