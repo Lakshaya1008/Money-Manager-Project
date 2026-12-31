@@ -2,9 +2,11 @@ import {useState} from "react";
 import Logo from "./Logo.jsx";
 import {Link} from "react-router";
 import {Menu, X} from "lucide-react";
+import {useSignedIn} from "../hooks/useSignedIn.js";
 
 const Header = () => {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const signedIn = useSignedIn();
 
     const navLinks = [
         { name: 'Home', to: '/home' }
@@ -34,14 +36,14 @@ const Header = () => {
                     {/* Action Buttons & Hamburger Menu */}
                     <div className="flex items-center space-x-4">
                         <div className="hidden sm:flex items-center space-x-4">
-                            <Link to="/login" className="text-gray-600 hover:text-purple-600 transition-colors">
+                            {!signedIn && <Link to="/login" className="text-gray-600 hover:text-purple-600 transition-colors">
                                 Sign in
-                            </Link>
+                            </Link>}
                             <Link
-                                to="/signup"
+                                to={signedIn ? "/dashboard" : "/signup"}
                                 className="bg-purple-600 text-white px-4 py-2 rounded font-semibold hover:bg-purple-700 transition-colors"
                             >
-                                Get started
+                                {signedIn ? "Open your passbook" : "Get started"}
                             </Link>
                         </div>
                         <button
@@ -67,15 +69,15 @@ const Header = () => {
                                 </Link>
                             ))}
                             <div className="flex flex-col space-y-3 pt-4 border-t border-gray-100">
-                                <Link to="/login" onClick={closeMenu} className="text-gray-600 hover:text-purple-600 transition-colors w-full text-left">
+                                {!signedIn && <Link to="/login" onClick={closeMenu} className="text-gray-600 hover:text-purple-600 transition-colors w-full text-left">
                                     Sign in
-                                </Link>
+                                </Link>}
                                 <Link
-                                    to="/signup"
+                                    to={signedIn ? "/dashboard" : "/signup"}
                                     onClick={closeMenu}
                                     className="bg-purple-600 text-white px-4 py-2 rounded font-semibold hover:bg-purple-700 transition-colors text-center"
                                 >
-                                    Get started
+                                    {signedIn ? "Open your passbook" : "Get started"}
                                 </Link>
                             </div>
                         </nav>
