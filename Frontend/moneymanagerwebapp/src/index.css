@@ -60,9 +60,10 @@ body {
   content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 24px; border-right: 1px solid #C9D8E6;
   background: radial-gradient(circle at 12px 18px, #ECEEEA 5px, #7D8FA6 5.5px, transparent 6.5px) 0 0 / 24px 44px;
 }
+.book-read { --del-col: 0px; }
 .row {
   display: grid; grid-template-areas: "what what amt del" "date head bal del";
-  grid-template-columns: auto minmax(0, 1fr) auto 44px; column-gap: 8px; align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto var(--del-col, 44px); column-gap: 8px; align-items: center;
   padding: 6px 0 6px 10px; border-top: 1px solid #C9D8E6; min-height: 52px;
 }
 /* Entries are printed by the passbook printer. The column headings are pre-printed, so they are not. */
@@ -77,20 +78,23 @@ body {
 .c-wd, .c-dp, .c-bal { overflow-wrap: anywhere; text-align: right; min-width: 0; }
 .c-del { grid-area: del; height: 44px; }
 
+/* One line per entry, unless the figures are so long that the name would be squeezed (book-tight, see Book.jsx) */
 @container (min-width: 700px) {
-  .row, .row-head {
-    display: grid; grid-template-areas: "date what head wd dp bal del";
-    grid-template-columns: 96px minmax(0, 1fr) 80px var(--money-col, 104px) var(--money-col, 104px) var(--balance-col, 112px) 44px;
+  .book:not(.book-tight) {
+    .row, .row-head {
+      display: grid; grid-template-areas: "date what head wd dp bal del";
+      grid-template-columns: 96px minmax(0, 1fr) 80px var(--money-col, 104px) var(--money-col, 104px) var(--balance-col, 112px) var(--del-col, 44px);
+    }
+    .c-wd, .c-dp, .c-bal { white-space: nowrap; }
+    .row:not(.row-head) { font-size: 15px; }
+    .c-date, .c-bal { font-size: 14px; }
+    .c-head { font-size: 13px; }
+    .row-head span { font-size: 13px; }
+    .c-wd { grid-area: wd; }
+    .c-dp { grid-area: dp; }
+    .c-wd:empty, .c-dp:empty { display: block; }
+    .sm-only { display: none; }
   }
-  .c-wd, .c-dp, .c-bal { white-space: nowrap; }
-  .row:not(.row-head) { font-size: 15px; }
-  .c-date, .c-bal { font-size: 14px; }
-  .c-head { font-size: 13px; }
-  .row-head span { font-size: 13px; }
-  .c-wd { grid-area: wd; }
-  .c-dp { grid-area: dp; }
-  .c-wd:empty, .c-dp:empty { display: block; }
-  .sm-only { display: none; }
 }
 
 /* Motion. Balances and totals never move. */

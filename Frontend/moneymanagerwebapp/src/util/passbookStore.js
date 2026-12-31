@@ -16,11 +16,13 @@ export const keep = (data, by) => {
     kept = {token: by, data};
 };
 
+// Every entry of one type, however many and however old.
+export const readEntries = (type) => allEntries((filter) => axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, filter), type);
+
 export async function readPassbook() {
-    const fetchAll = (type) => allEntries((filter) => axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, filter), type);
     const [incomes, expenses, incomeCats, expenseCats] = await Promise.all([
-        fetchAll("income"),
-        fetchAll("expense"),
+        readEntries("income"),
+        readEntries("expense"),
         axiosConfig.get(API_ENDPOINTS.GET_CATEGORY_BY_TYPE("INCOME")),
         axiosConfig.get(API_ENDPOINTS.GET_CATEGORY_BY_TYPE("EXPENSE")),
     ]);

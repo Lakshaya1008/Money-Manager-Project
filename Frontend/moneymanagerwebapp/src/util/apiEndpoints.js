@@ -50,6 +50,7 @@ export const API_ENDPOINTS = {
     // ─── Email reports ──────────────────────────────────────────────
     EMAIL_INCOME_EXCEL:  `${BASE_URL}/email/income-excel`,
     EMAIL_EXPENSE_EXCEL: `${BASE_URL}/email/expense-excel`,
+    EMAIL_FULL_EXCEL:    `${BASE_URL}/email/full-excel`,
 
     // ─── Health ─────────────────────────────────────────────────────
     HEALTH: `${BASE_URL}/health`,
