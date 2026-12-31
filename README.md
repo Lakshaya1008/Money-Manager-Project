@@ -1,17 +1,17 @@
 <p align="center">
   <h1 align="center">💰 Money Manager</h1>
   <p align="center">
-    A full-stack personal finance management application
+    Record what you earn and spend, and keep the balance like a bank passbook
     <br />
-    <strong>React 18 + Vite</strong> frontend · <strong>Spring Boot 3.5 + Java 21</strong> backend · <strong>PostgreSQL</strong> database
+    <strong>React 19 + Vite</strong> frontend · <strong>Spring Boot 4.2 + Java 21</strong> backend · <strong>PostgreSQL</strong> database
   </p>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Java-21-orange?style=for-the-badge&logo=openjdk" alt="Java 21" />
-  <img src="https://img.shields.io/badge/Spring%20Boot-3.5.3-green?style=for-the-badge&logo=springboot" alt="Spring Boot" />
-  <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react" alt="React 18" />
-  <img src="https://img.shields.io/badge/PostgreSQL-15+-blue?style=for-the-badge&logo=postgresql" alt="PostgreSQL" />
+  <img src="https://img.shields.io/badge/Spring%20Boot-4.2.1-green?style=for-the-badge&logo=springboot" alt="Spring Boot 4.2.1" />
+  <img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react" alt="React 19" />
+  <img src="https://img.shields.io/badge/PostgreSQL-database-blue?style=for-the-badge&logo=postgresql" alt="PostgreSQL" />
   <img src="https://img.shields.io/badge/Backend-Render-46E3B7?style=for-the-badge&logo=render" alt="Render" />
   <img src="https://img.shields.io/badge/Frontend-Vercel-black?style=for-the-badge&logo=vercel" alt="Vercel" />
 </p>
@@ -25,7 +25,7 @@
 | 🌐 **Frontend** | [money.lakshayajain.dev](https://money.lakshayajain.dev) |
 | ⚙️ **Backend API** | [api.money.lakshayajain.dev/api/v1.0](https://api.money.lakshayajain.dev/api/v1.0/health) |
 
-> ⚠️ The backend is hosted on Render's free tier and may take 30–60 seconds to wake up from cold start on first request.
+> ⚠️ The backend is hosted on Render's free tier and can take up to a minute to wake on the first request.
 
 ---
 
@@ -41,56 +41,57 @@
 - [API Reference](#-api-reference)
 - [Security](#-security)
 - [Deployment](#-deployment)
+- [Tests and Checks](#-tests-and-checks)
 - [License](#-license)
 
 ---
 
 ## 🎯 Overview
 
-Money Manager is a comprehensive personal finance management system. Users can register, verify their email, and immediately begin tracking income and expenses across custom categories. The dashboard gives a real-time financial overview with charts, and reports can be downloaded as Excel files or emailed directly.
-
-**Key design goals:**
-- Clean separation between frontend (Vercel) and backend (Render)
-- JWT-based stateless authentication
-- All API errors return a consistent, human-readable schema
-- No sensitive data ever exposed in error responses
+Money Manager is a personal income and expense tracker. You sign up, activate the account from an email link, and write entries in a passbook by typing one line such as `250 swiggy`. The passbook keeps a running balance, shows totals and charts, and gives Excel reports that you can download or have emailed to you.
 
 ---
 
 ## ✨ Features
 
-### 🔐 Authentication
-- Register with email — account must be activated via email link before login
-- JWT-based login, with other devices signed out when the password changes
-- Forgot password → receive reset link by email (token expires in 1 hour)
-- Reset password securely via one-time token
+### 📖 Passbook
+- Quick entry from one line: `250 swiggy`, `+45000 salary`, `80 auto yesterday`
+- Guesses whether it is income or spending, and the category; you can change both before saving
+- Running balance on every entry, all-time balance and month-by-month totals
+- Edit entries, delete with a 5-second undo, undo a save
+- A rubber-stamp animation on save and page turns between pages
+- Charts for spending by category, and this month's spending and income
 
-### 📊 Dashboard
-- Net balance, total income, and total expense summary cards
-- Recent transactions list
-- Income and expense trend charts
-- Spending by category chart
+### 🔍 Statements
+- Show income, expenses or all entries together
+- Search by name, filter by date range (with This month, Last month and This year), sort by date, amount or name
+- Download what is shown as Excel
+- Excel reports: this month's income, this month's expenses, or a full report for the chosen dates and search
+- Each report can be downloaded or emailed to your own address; the buttons show progress
+- Excel files carry the rupee stamp, Indian digit grouping and totals
 
-### 💵 Income & Expense Management
-- Add transactions with amount, category, date, and notes
-- Delete entries with confirmation
-- Download report as `.xlsx` Excel file
-- Email report directly to your registered inbox
+### 🗂 Categories
+- Default categories are created when an account is activated
+- Add, edit and delete your own income and expense categories with emoji icons
+- A category that still has entries cannot be deleted
 
-### 🗂 Category Management
-- Create custom `INCOME` and `EXPENSE` categories with emoji icons
-- Edit and delete categories
+### 🔐 Accounts
+- Sign up with name, email and password; the account is activated from an email link (valid for 24 hours), and a new link can be requested from the sign-in page
+- Forgot password: a reset link by email (valid for 1 hour)
+- Changing or resetting the password signs out other devices
+- Optional Cloudflare Turnstile check on sign-up, forgot password and resend
 
-### 🔍 Transaction Filtering
-- Filter by type, name and date range
-- Keyword search across transaction notes
+### 👤 Profile and About
+- The profile opens like the first page of a passbook: account number, name, email and date of issue
+- Upload a photo (Cloudinary) or choose a DiceBear avatar, change name and password
+- Turn reminder and report emails on or off
+- An About page with the maker's stamp
 
-### 👤 Profile Management
-- Upload profile photo (Cloudinary) or choose a DiceBear avatar
-- Update name and change password via modals
-
-### ⏰ Scheduled Reminders
-- Automated daily email reminders at 10 PM and 11 PM IST
+### ⏰ Emails
+- A reminder at 10 PM IST to add the day's entries
+- A report at 6 AM IST for the previous day, with an Excel file, if there were entries
+- These two are queued in the database and retried if sending fails; if the server was asleep at the scheduled time, they are queued when it wakes (a reminder only on the same evening)
+- Stop them from the profile, the link in the email, or the mail app's Unsubscribe button
 
 ---
 
@@ -99,32 +100,34 @@ Money Manager is a comprehensive personal finance management system. Users can r
 ### Frontend
 | Technology | Purpose |
 |---|---|
-| React 18 | UI framework |
+| React 19 | UI framework |
 | Vite | Build tool and dev server |
-| React Router DOM v7 | Client-side routing |
-| Tailwind CSS v4 | Utility-first styling |
+| React Router v8 | Client-side routing |
+| Tailwind CSS v4 | Styling |
 | Axios | HTTP client with JWT interceptors |
-| Recharts | Charts and data visualization |
-| Lucide React | Icon library |
-| React Hot Toast | Toast notifications |
-| Cloudinary | Profile image hosting |
-| Moment.js | Date formatting |
+| Recharts | Charts |
+| GSAP | Page turn and save stamp animations |
+| Lucide React | Icons |
+| React Hot Toast | Notifications |
+| emoji-picker-react | Category icons |
 
 ### Backend
 | Technology | Purpose |
 |---|---|
-| Java 21 | Runtime environment |
-| Spring Boot 3.5.3 | Application framework |
-| Spring Security 6 | Authentication and authorization |
-| Spring Data JPA + Hibernate | ORM and data persistence |
-| PostgreSQL 15+ | Primary database |
-| JWT (jjwt) | Token-based auth |
-| BCrypt | Password hashing |
-| Apache POI | Excel file generation |
-| Brevo HTTP API | Transactional email delivery |
+| Java 21 | Runtime |
+| Spring Boot 4.2.1 | Application framework |
+| Spring Security | Authentication and authorization |
+| Spring Data JPA + Hibernate | Data access |
+| PostgreSQL | Database |
+| Flyway | Database migrations |
+| JJWT | JWT tokens |
+| Apache POI | Excel files |
+| ShedLock | Scheduled jobs run on one instance only |
+| Brevo HTTP API (SMTP fallback) | Email |
+| springdoc | Swagger UI in development |
 | Docker | Containerization |
 
-> **Why Brevo HTTP API instead of SMTP?** Render's free tier blocks outbound SMTP port 587. All emails go through Brevo's REST API as a workaround.
+> **Why Brevo's HTTP API?** Render's free tier blocks outbound SMTP on port 587.
 
 ---
 
@@ -139,30 +142,16 @@ Money Manager is a comprehensive personal finance management system. Users can r
                      ▼
 ┌─────────────────────────────────────────┐
 │      Spring Boot Backend (Render)       │
-│                                         │
-│  ┌──────────┐  ┌───────────────────┐   │
-│  │CORS Filter│→ │  JWT Filter       │   │
-│  └──────────┘  └────────┬──────────┘   │
-│                          ▼              │
-│  ┌──────────────────────────────────┐   │
-│  │        REST Controllers          │   │
-│  │  /register /login /incomes ...   │   │
-│  └──────────────┬───────────────────┘   │
-│                 ▼                       │
-│  ┌──────────────────────────────────┐   │
-│  │         Service Layer            │   │
-│  │   Business logic & validation    │   │
-│  └──────────────┬───────────────────┘   │
-│                 ▼                       │
-│  ┌──────────────────────────────────┐   │
-│  │      Spring Data JPA             │   │
-│  └──────────────┬───────────────────┘   │
-└─────────────────┼───────────────────────┘
-                  ▼
+│  Security filters → REST controllers    │
+│  → services → Spring Data JPA           │
+│  Scheduled jobs → email queue → Brevo   │
+└────────────────────┬────────────────────┘
+                     ▼
 ┌─────────────────────────────────────────┐
-│          PostgreSQL Database            │
-│  profile │ categories │ incomes │       │
-│  expenses                               │
+│           PostgreSQL Database           │
+│  profile, tbl_categories, tbl_incomes,  │
+│  tbl_expenses, email_jobs, shedlock,    │
+│  rate_limit                             │
 └─────────────────────────────────────────┘
 ```
 
@@ -172,34 +161,38 @@ Money Manager is a comprehensive personal finance management system. Users can r
 
 ```
 Money-Manager-Project/
+├── .github/                      # CI, CodeQL and Dependabot
 ├── Frontend/
 │   └── moneymanagerwebapp/       # React + Vite application
+│       ├── public/
 │       ├── src/
-│       │   ├── components/       # Reusable UI components
-│       │   ├── pages/            # Route-based pages
-│       │   ├── context/          # Global auth state (AppContext)
-│       │   ├── hooks/            # Custom React hooks
-│       │   └── util/             # API endpoints, Axios config, helpers
-│       ├── .env.development
-│       ├── .env.production
+│       │   ├── components/
+│       │   ├── pages/
+│       │   ├── context/          # Signed-in user (AppContext)
+│       │   ├── hooks/
+│       │   └── util/             # API endpoints, Axios, passbook logic, checks
+│       ├── vercel.json
 │       ├── vite.config.js
 │       └── package.json
 │
 └── Backend/
     └── moneymanager/             # Spring Boot application
         ├── src/main/java/in/lakshayajain/moneymanager/
-        │   ├── config/           # Security, CORS, exception handler
+        │   ├── config/           # Security, CORS, errors, scheduling, time zone
         │   ├── controller/       # REST endpoints
-        │   ├── service/          # Business logic
+        │   ├── service/          # Business logic, email, Excel
         │   ├── repository/       # JPA repositories
-        │   ├── entity/           # DB table mappings
-        │   ├── dto/              # Request/response shapes
-        │   ├── exception/        # Custom exception classes
-        │   ├── security/         # JWT filter, auth entry point
-        │   └── util/             # JwtUtil
+        │   ├── entity/           # Table mappings
+        │   ├── dto/              # Request and response shapes
+        │   ├── exception/
+        │   ├── security/         # JWT filter, rate limits, captcha
+        │   └── util/             # JWT, email layout, date ranges, unsubscribe links
         ├── src/main/resources/
+        │   ├── db/migration/     # Flyway migrations
         │   ├── application.properties
         │   └── application-prod.properties
+        ├── src/test/
+        ├── .env.example
         ├── Dockerfile
         └── pom.xml
 ```
@@ -210,10 +203,12 @@ Money-Manager-Project/
 
 ### Prerequisites
 
-- Java 21+
-- Node.js 18+
-- PostgreSQL 15+
-- Maven 3.9+ (or use `./mvnw`)
+- Java 21
+- Node.js 22.22 or newer
+- PostgreSQL (the tests run on 16)
+- Docker (for the backend tests)
+
+Maven is not needed; the wrapper is included.
 
 ### 1. Clone
 
@@ -232,32 +227,46 @@ GRANT ALL PRIVILEGES ON DATABASE moneymanager TO moneymanager_user;
 GRANT ALL ON SCHEMA public TO moneymanager_user;
 ```
 
+The tables are created by Flyway when the backend starts.
+
 ### 3. Backend
 
 ```bash
 cd Backend/moneymanager
 
-# Set environment variables (see table below)
-# then run:
-./mvnw spring-boot:run
+# Set the environment variables (see below), then run.
+# Linux / macOS
+sh ./mvnw spring-boot:run
+
+# Windows
+.\mvnw.cmd spring-boot:run
 ```
 
-Backend starts at `http://localhost:8081`
+The backend starts at `http://localhost:8081/api/v1.0`.
 
 ### 4. Frontend
 
+In a second terminal, from the repository root:
+
 ```bash
 cd Frontend/moneymanagerwebapp
+```
 
-# Create .env.development
-echo "VITE_API_BASE_URL=http://localhost:8081/api/v1.0" > .env.development
-echo "VITE_CLOUDINARY_CLOUD_NAME=your_cloud_name" >> .env.development
+Create `.env.local`:
 
+```env
+VITE_API_BASE_URL=http://localhost:8081/api/v1.0
+VITE_CLOUDINARY_CLOUD_NAME=your_cloud_name
+```
+
+Then:
+
+```bash
 npm install
 npm run dev
 ```
 
-Frontend starts at `http://localhost:5173`
+The frontend starts at `http://localhost:5173`.
 
 ---
 
@@ -270,77 +279,63 @@ Frontend starts at `http://localhost:5173`
 | `DATABASE_URL` | ✅ | PostgreSQL JDBC URL |
 | `DATABASE_USERNAME` | ✅ | Database username |
 | `DATABASE_PASSWORD` | ✅ | Database password |
-| `JWT_SECRET` | ✅ | Signing secret (min 32 chars). Generate: `openssl rand -base64 32` |
-| `JWT_EXPIRATION_HOURS` | ❌ | Token validity in hours (default: `10`) |
-| `BREVO_API_KEY` | ✅ | Brevo REST API key (`xkeysib-...`) |
-| `BREVO_SENDER_EMAIL` | ✅ | Verified sender email in Brevo |
-| `BREVO_SENDER_NAME` | ❌ | Sender display name (default: `Money Manager`) |
-| `BREVO_REMINDER_SENDER_EMAIL` | ❌ | Address for daily reminders and reports (default: `BREVO_SENDER_EMAIL`) |
-| `BREVO_REPORT_SENDER_EMAIL` | ❌ | Address for Excel files (default: `BREVO_SENDER_EMAIL`) |
-| `BREVO_WEBHOOK_TOKEN` | ❌ | Secret Brevo sends in `X-Webhook-Token` when someone unsubscribes |
-| `EMAIL_USE_API` | ❌ | Set `true` on Render (SMTP is blocked on free tier) |
-| `CORS_ALLOWED_ORIGINS` | ✅ | Comma-separated frontend origins |
-| `FRONTEND_URL` | ✅ | Frontend URL for email links |
-| `ACTIVATION_BASE_URL` | ✅ | Frontend address, used in activation and reset links |
-| `JPA_DDL_AUTO` | ❌ | Hibernate DDL mode — use `update` locally, `validate` in prod |
+| `JWT_SECRET` | ✅ | Signing secret, at least 32 characters. Generate: `openssl rand -base64 32` |
+| `BREVO_API_KEY` | For email | Brevo API key |
+| `BREVO_SENDER_EMAIL` | For email | Verified sender in Brevo |
+| `CORS_ALLOWED_ORIGINS` | In production | Comma-separated frontend origins |
+| `FRONTEND_URL` | In production | Frontend address used in emails |
+| `ACTIVATION_BASE_URL` | In production | Frontend address used in activation and reset links |
+
+The rest (token lifetime, separate sender addresses, unsubscribe webhook, Turnstile, SMTP, pool size and logging) are listed in the [backend README](Backend/moneymanager/README.md#-environment-variables).
 
 ### Frontend
 
 | Variable | Required | Description |
 |---|:---:|---|
-| `VITE_API_BASE_URL` | ✅ | Backend API URL ending with `/api/v1.0` |
-| `VITE_CLOUDINARY_CLOUD_NAME` | ✅ | Cloudinary cloud name for profile image uploads |
+| `VITE_API_BASE_URL` | In production | Backend URL ending with `/api/v1.0` (default: `http://localhost:8081/api/v1.0`) |
+| `VITE_CLOUDINARY_CLOUD_NAME` | For photo upload | Cloudinary cloud name |
+| `VITE_CLOUDINARY_UPLOAD_PRESET` | ❌ | Unsigned upload preset (default: `moneymanager`) |
 | `VITE_TURNSTILE_SITE_KEY` | ❌ | Cloudflare Turnstile site key. Set it before the backend's `TURNSTILE_SECRET_KEY`, or sign-up is refused |
 
-> ⚠️ Never commit `.env` files. Both are already in `.gitignore`.
+> ⚠️ Never commit `.env` files.
 
 ---
 
 ## 📚 API Reference
 
-**Base URL:** `/api/v1.0`
+**Base URL:** `/api/v1.0`. Request details and examples are in the [backend README](Backend/moneymanager/README.md#-api-reference).
 
 ### Public Endpoints
 
 | Method | Endpoint | Description |
 |:---:|---|---|
-| `GET` | `/health` | Health check |
-| `POST` | `/register` | Create account |
+| `GET` | `/health`, `/status` | Health check, including the database |
+| `POST` | `/register` | Create an account |
 | `POST` | `/activate` | Activate with `{token, password}` from the email link |
-| `POST` | `/login` | Login and receive JWT |
-| `POST` | `/forgot-password` | Send password reset email |
-| `POST` | `/reset-password` | Reset password with token |
+| `POST` | `/resend-activation` | Send a new activation link |
+| `POST` | `/login` | Sign in and receive a JWT |
+| `POST` | `/forgot-password` | Send a password reset email |
+| `POST` | `/reset-password` | Reset the password with the token |
+| `POST` | `/unsubscribe` | Turn reminder and report emails off with the token from an email |
+| `POST` | `/brevo/events` | Brevo unsubscribe webhook (needs `X-Webhook-Token`) |
 
 ### Protected Endpoints *(Bearer token required)*
 
 | Method | Endpoint | Description |
 |:---:|---|---|
-| `GET` | `/profile` | Get current user |
-| `PUT` | `/profile/update-name` | Update name |
+| `GET`, `PUT` | `/profile` | Read or update the profile |
+| `PUT` | `/profile/update-name` | Change name |
 | `PUT` | `/profile/change-password` | Change password |
-| `GET/POST/PUT/DELETE` | `/categories` | Manage categories |
-| `GET/POST/DELETE` | `/incomes` | Manage income entries |
-| `GET/POST/DELETE` | `/expenses` | Manage expense entries |
-| `GET` | `/dashboard` | Summary + recent transactions |
-| `POST` | `/filter` | Filter transactions |
-| `GET` | `/excel/download/income` | Download income as `.xlsx` |
-| `GET` | `/excel/download/expense` | Download expenses as `.xlsx` |
-| `POST` | `/email/income-excel` | Email income report |
-| `POST` | `/email/expense-excel` | Email expense report |
-
-### Error Response Format
-
-All errors follow this consistent structure:
-
-```json
-{
-  "timestamp": "2026-01-01T10:00:00",
-  "status": 400,
-  "error": "Bad Request",
-  "errorCode": "VALIDATION_ERROR",
-  "message": "Human-readable description of what went wrong"
-}
-```
+| `GET`, `POST` | `/categories` | List or add categories |
+| `GET` | `/categories/{type}` | `INCOME` or `EXPENSE` categories |
+| `PUT`, `DELETE` | `/categories/{id}` | Edit or delete a category |
+| `GET`, `POST` | `/incomes`, `/expenses` | This month's entries, or add one |
+| `PUT`, `DELETE` | `/incomes/{id}`, `/expenses/{id}` | Edit or delete an entry |
+| `GET` | `/dashboard` | Totals, recent entries and spending by category |
+| `POST` | `/filter` | Search entries, in pages |
+| `GET` | `/excel/download/income`, `/excel/download/expense` | This month's entries as `.xlsx` |
+| `GET` | `/excel/download/full`, `/excel/download/filtered` | Report for chosen dates and search |
+| `POST` | `/email/income-excel`, `/email/expense-excel`, `/email/full-excel` | Email a report to yourself |
 
 ---
 
@@ -348,14 +343,15 @@ All errors follow this consistent structure:
 
 | Measure | How |
 |---|---|
-| Password storage | BCrypt hashing — never returned in any response |
-| Authentication | Stateless JWT — no server-side sessions |
-| Authorization | All queries scoped to the authenticated user's ID |
-| CORS | Configurable allowed origins whitelist |
-| SQL injection | Prevented by Spring Data JPA parameterized queries |
-| Error exposure | Generic messages only — no stack traces in production |
-| Email enumeration | Forgot-password always returns success regardless of email existence |
-| Account activation | Email verification required before first login |
+| Password storage | BCrypt; never returned in a response |
+| Authentication | Stateless JWT (10 hours by default) with a token version, so a password change ends other sessions |
+| Authorization | Data is read and changed only for the signed-in user |
+| Attempt limits | On sign-in, password change, activation, the forms that send email and report emails |
+| Bot check | Optional Cloudflare Turnstile |
+| Account privacy | Sign-up, sign-in, forgot password and resend do not reveal whether an email is registered |
+| Request size | Bodies over 64 KB are refused |
+| Errors | Generic messages; no stack traces |
+| Framing | The frontend cannot be embedded in another site (Vercel headers) |
 
 ---
 
@@ -363,18 +359,15 @@ All errors follow this consistent structure:
 
 ### Backend → Render
 
-1. Push to GitHub — Render auto-redeploys on `main`
-2. Set all backend environment variables in Render → Environment
-3. Important: set `EMAIL_USE_API=true` (SMTP port 587 is blocked on free tier)
-4. Set `JPA_DDL_AUTO=update` to safely apply schema changes without data loss
+1. Create a web service that builds `Backend/moneymanager/Dockerfile` (it runs the `prod` profile)
+2. Set the backend environment variables
+3. Leave `JPA_DDL_AUTO` unset (`validate`); Flyway applies database changes at startup
 
 ### Frontend → Vercel
 
-1. Import repository at [vercel.com](https://vercel.com)
-2. Set environment variables:
-   - `VITE_API_BASE_URL` → `https://your-backend.onrender.com/api/v1.0`
-   - `VITE_CLOUDINARY_CLOUD_NAME` → your Cloudinary cloud name
-3. Vercel auto-deploys on every push to `main`
+1. Import the repository with `Frontend/moneymanagerwebapp` as the root directory
+2. Set the frontend environment variables
+3. Vercel builds `main` for production and gives other branches a preview
 
 ### Docker (Backend)
 
@@ -386,14 +379,24 @@ docker run -d -p 8081:8081 --env-file .env money-manager:latest
 
 ---
 
-## 📄 License
+## ✅ Tests and Checks
 
-This project is built for educational and demonstration purposes.
+```bash
+# Backend, from Backend/moneymanager (needs Docker, for a temporary PostgreSQL)
+sh ./mvnw verify
+
+# Frontend, from Frontend/moneymanagerwebapp
+npm run lint
+npm run build
+node src/util/passbook.check.js
+node src/util/saveReport.check.js
+node src/util/session.check.js
+```
+
+GitHub Actions runs the backend tests, the frontend build and lint, and a Docker build on pull requests and `main`. CodeQL scans pull requests and `main`, and runs weekly.
 
 ---
 
-<p align="center">
-  Built with ❤️ using Spring Boot and React
-  <br />
-  <a href="#-money-manager">Back to Top ↑</a>
-</p>
+## 📄 License
+
+This project is built for educational and demonstration purposes.

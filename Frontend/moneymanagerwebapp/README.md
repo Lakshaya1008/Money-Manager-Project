@@ -1,8 +1,6 @@
 # 💰 Money Manager — Frontend
 
-A modern, full-featured personal finance web application built with **React 18**, **Vite**, and **Tailwind CSS**.
-
-Track income and expenses, manage categories, visualize financial trends, and export reports — all within a clean, responsive, and intuitive UI.
+The web app of Money Manager, built with **React 19**, **Vite** and **Tailwind CSS**. It records income and expenses in a passbook, keeps the balance, and gives Excel reports.
 
 ---
 
@@ -14,43 +12,33 @@ Track income and expenses, manage categories, visualize financial trends, and ex
 
 ## ✨ Features
 
-### 🔐 Authentication & Security
-- Sign up with first name, last name, email, and password
-- Email activation — account must be verified before login
-- JWT-based session management with auto-logout on token expiry
-- **Forgot Password** — receive a secure reset link via email
-- **Reset Password** — token-based password reset (expires in 1 hour)
-- Protected routes with automatic redirect to login
+### 📖 Passbook
+- Quick entry from one line: `250 swiggy`, `+45000 salary`, `80 auto yesterday`
+- Guesses the type and category; both can be changed before saving
+- Running balance on each entry, all-time balance and month-by-month totals
+- Edit, delete with a 5-second undo, undo a save
+- Rubber-stamp animation on save and page turns between pages
+- Charts for spending by category, and this month's spending and income
 
-### 📊 Dashboard & Insights
-- Real-time balance overview with total income, expenses, and net balance
-- Recent transactions snapshot
-- Interactive income vs expense line chart
-- Finance breakdown pie chart by category
+### 🔍 Statements
+- Income, expenses or all entries
+- Search by name, date range with This month, Last month and This year, sorting
+- Download what is shown as Excel
+- This month's income, this month's expenses and a full report, each downloaded or emailed, with progress on the button
 
-### 💵 Income & Expense Management
-- Add, view, and delete income and expense entries
-- Categorize transactions with custom emoji categories
-- Download reports as Excel
-- Email reports directly to your registered email
+### 🗂 Categories
+- Add, edit and delete income and expense categories with emoji icons
 
-### 🗂 Category Management
-- Create custom income and expense categories with emoji icons
-- Edit and delete categories with confirmation dialog
+### 🔐 Accounts
+- Sign up, activate from the email link, ask for a new activation link from the sign-in page
+- Forgot and reset password
+- A sign-in that has run out is dropped, and protected pages go back to sign in
 
-### 🔍 Transaction Filters
-- Filter by type (income / expense), category, and date range
-- Results display with clear visual indicators (color + arrow direction)
-
-### 👤 Profile Management
-- View profile with avatar, name, email, and member-since date
-- Upload a photo or choose a DiceBear avatar
-- Update name and change password via modal popups
-
-### 📱 Responsive UI
-- Mobile-first design
-- Desktop-optimized sidebar layout
-- Modern UI powered by Tailwind CSS and Lucide Icons
+### 👤 Profile and About
+- The first page of the passbook: account number, name, email, date of issue
+- Photo upload (Cloudinary) or DiceBear avatar, name and password change
+- Reminder and report emails on or off
+- About page with the maker's stamp
 
 ---
 
@@ -58,14 +46,14 @@ Track income and expenses, manage categories, visualize financial trends, and ex
 
 | Category | Technology |
 |---|---|
-| Framework | React 18 |
+| Framework | React 19 |
 | Build Tool | Vite |
 | Styling | Tailwind CSS v4 |
-| Routing | React Router DOM v7 |
+| Routing | React Router v8 |
 | HTTP Client | Axios |
-| State Management | React Context API |
+| State | React Context |
 | Charts | Recharts |
-| Date Handling | Moment.js |
+| Animation | GSAP |
 | Notifications | React Hot Toast |
 | Icons | Lucide React |
 | Media Upload | Cloudinary |
@@ -77,59 +65,52 @@ Track income and expenses, manage categories, visualize financial trends, and ex
 
 ```
 src/
-├── assets/               # Static assets (images, icons)
-├── components/           # Reusable UI components
-│   ├── Dashboard.jsx         # Layout wrapper for protected pages
-│   ├── Sidebar.jsx           # Navigation sidebar
-│   ├── Header.jsx            # Public page header/navbar
-│   ├── Modal.jsx             # Reusable modal wrapper
-│   ├── Input.jsx             # Styled input with password toggle
-│   ├── InfoCard.jsx          # Summary stat card
-│   ├── TransactionInfoCard.jsx
-│   ├── IncomeList.jsx / ExpenseList.jsx / CategoryList.jsx
-│   ├── RecentTransactions.jsx
-│   ├── IncomeOverview.jsx / ExpenseOverview.jsx / FinanceOverview.jsx
-│   ├── CustomLineChart.jsx / CustomPieChart.jsx
-│   ├── ProfilePhotoSelector.jsx
-│   ├── AddIncomeForm.jsx / AddExpenseForm.jsx / AddCategoryForm.jsx
-│   └── DeleteAlert.jsx
+├── components/
+│   ├── Dashboard.jsx          # Layout of the signed-in pages
+│   ├── Menubar.jsx            # Sidebar, or top bar on small screens
+│   ├── Book.jsx               # The passbook's ruled entry list
+│   ├── Summary.jsx            # Totals and charts
+│   ├── SaveStamp.jsx          # Stamp shown on save
+│   ├── PageTurn.jsx           # Links between passbook pages
+│   ├── AuthCover.jsx          # Frame of the sign-in pages
+│   ├── Turnstile.jsx          # Cloudflare "are you human" box
+│   └── …                      # Forms, modals, category list, charts
 ├── context/
-│   └── AppContext.jsx         # Global auth state (user, token, login, logout)
+│   └── AppContext.jsx         # Signed-in user and token
 ├── hooks/
-│   └── useUser.jsx            # Fetches and syncs current user on protected pages
+│   ├── useUser.jsx            # Loads the current user on protected pages
+│   └── useSignedIn.js         # Whether a sign-in can still work
 ├── pages/
-│   ├── LandingPage.jsx        # Public marketing/landing page
-│   ├── Login.jsx              # Login form with forgot password link
-│   ├── Signup.jsx             # Registration with first + last name fields
-│   ├── Activate.jsx           # Email activation handler
-│   ├── ForgotPassword.jsx     # Request password reset email
-│   ├── ResetPassword.jsx      # Set new password via reset token from email
-│   ├── Home.jsx               # Dashboard with charts and summaries
-│   ├── Income.jsx             # Income management page
-│   ├── Expense.jsx            # Expense management page
-│   ├── Category.jsx           # Category management page
-│   ├── Filter.jsx             # Transaction filter and search
-│   └── Profile.jsx            # Profile view and edit page
+│   ├── LandingPage.jsx        # Public home page
+│   ├── Login.jsx, Signup.jsx, Activate.jsx
+│   ├── ForgotPassword.jsx, ResetPassword.jsx, Unsubscribe.jsx
+│   ├── Passbook.jsx           # Entries, totals and charts
+│   ├── Category.jsx
+│   ├── Filter.jsx             # Statements and Excel reports
+│   ├── Profile.jsx
+│   └── About.jsx
 ├── util/
-│   ├── apiEndpoints.js        # All API URL constants (single source of truth)
-│   ├── axiosConfig.jsx        # Axios instance with JWT request/response interceptors
-│   ├── uploadProfileImage.js  # Cloudinary image upload helper
-│   ├── validation.js          # Email and form validation helpers
-│   └── backendWakeUp.js       # Render cold-start wake-up utility
-├── App.jsx                    # Route definitions (public, auth-only, protected)
-└── main.jsx                   # Application entry point
+│   ├── apiEndpoints.js        # API addresses
+│   ├── axiosConfig.jsx        # Axios with the token and error handling
+│   ├── passbook.js            # Line parsing, balances, category guess
+│   ├── passbookStore.js       # Passbook kept between pages
+│   ├── deletes.js             # Deletes waiting for undo or the server
+│   ├── saveReport.js          # Report download and its progress
+│   ├── session.js             # Token expiry
+│   ├── pageTurn.js            # Page turn animation
+│   ├── *.check.js             # Checks run with Node
+│   └── …
+├── App.jsx                    # Routes
+└── main.jsx                   # Entry point
 ```
 
 ---
 
-## 🔒 API & Backend Integration
+## 🔒 API Integration
 
-- Versioned REST API base: `/api/v1.0`
-- JWT Authorization header on all protected requests:
-  ```
-  Authorization: Bearer <token>
-  ```
-- Consistent backend error response schema:
+- Base URL from `VITE_API_BASE_URL`, default `http://localhost:8081/api/v1.0`
+- Protected requests send `Authorization: Bearer <token>`
+- The server's error response includes:
   ```json
   {
     "status": 400,
@@ -137,46 +118,64 @@ src/
     "message": "Readable error message"
   }
   ```
-- Token error codes handled automatically by Axios interceptor:
-  - `AUTH_TOKEN_MISSING` / `AUTH_TOKEN_INVALID` / `AUTH_TOKEN_EXPIRED` → clears storage and redirects to login
+- `AUTH_TOKEN_MISSING`, `AUTH_TOKEN_INVALID` and `AUTH_TOKEN_EXPIRED` clear the stored sign-in and go to the sign-in page (the home page stays where it is)
+- If a request takes more than 5 seconds, a message says the server is waking up
 
 ---
 
-## 🔐 Route Protection
+## 🔐 Routes
 
 | Route | Type | Behaviour |
 |---|---|---|
-| `/home` | Public | Always accessible |
-| `/login`, `/signup` | Auth only | Redirects to dashboard if already logged in |
-| `/forgot-password`, `/reset-password` | Public | Always accessible |
-| `/activate` | Public | Always accessible |
-| `/dashboard`, `/income`, `/expense`, `/category`, `/filter`, `/profile` | Protected | Redirects to login if not authenticated |
+| `/` | Redirect | Passbook if signed in, otherwise `/home` |
+| `/home` | Public | Home page |
+| `/login`, `/signup` | Signed out only | Signed-in visitors go to the passbook |
+| `/activate`, `/forgot-password`, `/reset-password`, `/unsubscribe` | Public | From email links, or the sign-in page |
+| `/dashboard` | Protected | Passbook |
+| `/category`, `/filter`, `/profile`, `/about` | Protected | Categories, Statements, Profile, About |
+| `/income`, `/expense` | Redirect | Old addresses; go to the passbook |
 
 ---
 
 ## ⚙️ Getting Started
 
 ### Prerequisites
-- Node.js v18+
+- Node.js 22.22 or newer
 - npm
-- Backend API running (see [Backend Repository](https://github.com/Lakshaya1008/Money-Manager-Project/tree/main/Backend/moneymanager))
+- The backend running (see the [backend README](../../Backend/moneymanager/README.md))
 
 ### Installation
 
 ```bash
-# Clone the repository
 git clone https://github.com/Lakshaya1008/Money-Manager-Project.git
-cd money-manager-frontend
-
-# Install dependencies
+cd Money-Manager-Project/Frontend/moneymanagerwebapp
 npm install
+```
 
-# Start development server
+Create `.env.local`:
+
+```env
+VITE_API_BASE_URL=http://localhost:8081/api/v1.0
+VITE_CLOUDINARY_CLOUD_NAME=your_cloud_name
+# Optional; the default is "moneymanager" (an unsigned preset)
+VITE_CLOUDINARY_UPLOAD_PRESET=your_preset_name
+# Optional; shows the Cloudflare Turnstile box
+VITE_TURNSTILE_SITE_KEY=
+```
+
+```bash
 npm run dev
+```
 
-Production Build
-# Build for production
+The app runs at `http://localhost:5173`.
+
+### Build and Checks
+
+```bash
 npm run build
-
-# Preview production build
 npm run preview
+npm run lint
+node src/util/passbook.check.js
+node src/util/saveReport.check.js
+node src/util/session.check.js
+```
