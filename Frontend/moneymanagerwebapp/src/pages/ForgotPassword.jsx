@@ -53,8 +53,8 @@ const ForgotPassword = () => {
                                 </div>
                                 <h3 className="text-2xl font-semibold text-gray-800">Check your email</h3>
                                 <p className="text-sm text-slate-600">
-                                    If an account with <span className="font-medium">{email}</span> exists,
-                                    we've sent a password reset link. Check your inbox (and spam folder).
+                                    If you have an account, we've sent a password reset link to your email.
+                                    Check your inbox (and spam folder).
                                 </p>
                                 <p className="text-xs text-gray-400">The link expires in 1 hour.</p>
                                 <Link

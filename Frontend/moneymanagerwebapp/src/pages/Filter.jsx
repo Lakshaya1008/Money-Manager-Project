@@ -5,12 +5,12 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import axiosConfig from "../util/axiosConfig.jsx";
 import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
-import { useAppContext } from "../context/AppContext.jsx";
 import { formatDate, formatMoney } from "../util/util.js";
 import { passbookRows, statementRows } from "../util/passbook.js";
 import { readEntries } from "../util/passbookStore.js";
 import { hiddenKeys, watchHidden } from "../util/deletes.js";
 import Book from "../components/Book.jsx";
+import { saveReport } from "../util/saveReport.js";
 
 const sum = (list) => list.reduce((paise, t) => paise + Math.round(t.amount * 100), 0) / 100;
 
@@ -35,9 +35,8 @@ const Filter = () => {
     const [book, setBook] = useState(null); // {incomes, expenses}, read for "All entries"
     const hidden = useSyncExternalStore(watchHidden, hiddenKeys); // entries deleted or about to be
     const [loading, setLoading] = useState(false);
-    const [downloadLoading, setDownloadLoading] = useState(false);
+    const [saved, setSaved] = useState({}); // which download button -> what it says
     const [mail, setMail] = useState({}); // report kind -> what its email button says
-    const {user} = useAppContext();
     const sending = Object.values(mail).includes("Sending…");
 
     const PAGE_SIZE = 100;
@@ -87,6 +86,8 @@ const Filter = () => {
         const filters = {type, keyword, sortField, sortOrder};
         if (startDate) filters.startDate = startDate;
         if (endDate) filters.endDate = endDate;
+        // the file named beside "Download these" belonged to the last list
+        if (!downloading("shown")) setSaved((current) => ({...current, shown: ""}));
         if (type === "all") loadAll(filters);
         else loadPage(filters, 0);
     };
@@ -123,26 +124,30 @@ const Filter = () => {
             } else {
                 await axiosConfig.post(kind === "income" ? API_ENDPOINTS.EMAIL_INCOME_EXCEL : API_ENDPOINTS.EMAIL_EXPENSE_EXCEL);
             }
-            say(`Sent to ${user?.email || "your email"}`);
+            say("Sent to your email");
         } catch (error) {
             say("");
             toast.error(error.response?.data?.message || "Failed to send report");
         }
     };
 
-    const download = async (kind) => {
+    const downloading = (button) => saved[button] === "Downloading…";
+
+    // Every download button goes through here, so each one shows that it is working and then what it saved.
+    const save = async (button, url, name, params) => {
         try {
-            const url = kind === "income" ? API_ENDPOINTS.DOWNLOAD_INCOME_EXCEL : API_ENDPOINTS.DOWNLOAD_EXPENSE_EXCEL;
-            const {data: blob} = await axiosConfig.get(url, {responseType: "blob"});
-            const link = document.createElement("a");
-            link.href = URL.createObjectURL(blob);
-            link.download = `${kind}_report.xlsx`;
-            link.click();
-            URL.revokeObjectURL(link.href);
+            await saveReport(async () => (await axiosConfig.get(url, {params, responseType: "blob"})).data, name,
+                (text) => setSaved((current) => ({...current, [button]: text})));
         } catch (error) {
             toast.error(await parseBlobError(error));
         }
     };
+
+    const download = (kind) => save(kind,
+        kind === "income" ? API_ENDPOINTS.DOWNLOAD_INCOME_EXCEL : API_ENDPOINTS.DOWNLOAD_EXPENSE_EXCEL, `${kind}_report.xlsx`);
+
+    const downloadFull = (button, filters) => save(button, API_ENDPOINTS.DOWNLOAD_FULL_REPORT,
+        `full_report_${filters.startDate || "all"}_to_${filters.endDate || "latest"}.xlsx`, fullReport(filters));
 
     const showAll = applied.type === "all";
     // Deleted entries are taken out before adding up, so each balance matches the passbook.
@@ -160,52 +165,15 @@ const Filter = () => {
     const field = "field w-full";
     const label = "block text-sm font-medium mb-1";
 
-    const handleDownloadFiltered = async () => {
+    const handleDownloadFiltered = () => {
         // "All entries" is the full report, with the dates and search that are on screen.
-        if (showAll) return downloadFull(applied);
-        setDownloadLoading(true);
-        try {
-            const params = {type: applied.type, sortField: applied.sortField, sortOrder: applied.sortOrder};
-            if (applied.startDate) params.startDate = `${applied.startDate}T00:00:00`;
-            if (applied.endDate) params.endDate = `${applied.endDate}T23:59:59`;
-            if (applied.keyword) params.keyword = applied.keyword;
-
-            const response = await axiosConfig.get(API_ENDPOINTS.DOWNLOAD_FILTERED_REPORT, { params, responseType: "blob" });
-            const url = window.URL.createObjectURL(new Blob([response.data]));
-            const link = document.createElement("a");
-            link.href = url;
-            link.setAttribute("download", `${applied.type}_filtered_${applied.startDate || "all"}_to_${applied.endDate || "latest"}.xlsx`);
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            window.URL.revokeObjectURL(url);
-            toast.success("Filtered results downloaded");
-        } catch (error) {
-            toast.error(await parseBlobError(error));
-        } finally {
-            setDownloadLoading(false);
-        }
-    };
-
-    const downloadFull = async (filters) => {
-        setDownloadLoading(true);
-        try {
-            const response = await axiosConfig.get(API_ENDPOINTS.DOWNLOAD_FULL_REPORT,
-                { params: fullReport(filters), responseType: "blob" });
-            const url = window.URL.createObjectURL(new Blob([response.data]));
-            const link = document.createElement("a");
-            link.href = url;
-            link.setAttribute("download", `full_report_${filters.startDate || "all"}_to_${filters.endDate || "latest"}.xlsx`);
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            window.URL.revokeObjectURL(url);
-            toast.success("Full report downloaded");
-        } catch (error) {
-            toast.error(await parseBlobError(error));
-        } finally {
-            setDownloadLoading(false);
-        }
+        if (showAll) return downloadFull("shown", applied);
+        const params = {type: applied.type, sortField: applied.sortField, sortOrder: applied.sortOrder};
+        if (applied.startDate) params.startDate = `${applied.startDate}T00:00:00`;
+        if (applied.endDate) params.endDate = `${applied.endDate}T23:59:59`;
+        if (applied.keyword) params.keyword = applied.keyword;
+        return save("shown", API_ENDPOINTS.DOWNLOAD_FILTERED_REPORT,
+            `${applied.type}_filtered_${applied.startDate || "all"}_to_${applied.endDate || "latest"}.xlsx`, params);
     };
 
     return (
@@ -270,10 +238,13 @@ const Filter = () => {
                             <h2>{showAll ? "All entries" : applied.type === "income" ? "Income" : "Expenses"}
                                 {entries.length > 0 && ` · ${entries.length} result${entries.length !== 1 ? "s" : ""}`}</h2>
                             {entries.length > 0 && (
-                                <button onClick={handleDownloadFiltered} disabled={downloadLoading}
-                                        className="press flex items-center gap-2 px-3 py-1.5 bg-purple-600 text-white text-sm rounded cursor-pointer disabled:opacity-60">
-                                    <Download size={14} /> {downloadLoading ? "Downloading..." : "Download these"}
-                                </button>
+                                <span aria-live="polite" className="flex flex-wrap items-center justify-end gap-2 min-w-0">
+                                    {saved.shown && !downloading("shown") && <span className="text-sm break-all">{saved.shown}</span>}
+                                    <button onClick={handleDownloadFiltered} disabled={downloading("shown")}
+                                            className="press flex items-center gap-2 px-3 py-1.5 bg-purple-600 text-white text-sm rounded cursor-pointer disabled:opacity-60">
+                                        <Download size={14} /> {downloading("shown") ? "Downloading…" : "Download these"}
+                                    </button>
+                                </span>
                             )}
                         </div>
                         {!loading && entries.length === 0 && <p className="p-4 text-gray-600">Nothing matches these filters</p>}
@@ -326,11 +297,15 @@ const Filter = () => {
                                 {[["income", "This month's income", () => download("income")],
                                     ["expense", "This month's expenses", () => download("expense")],
                                     ["full", "Full report, with the dates and search above",
-                                        () => downloadFull({startDate, endDate, keyword})]].map(([kind, name, save]) => (
+                                        () => downloadFull("full", {startDate, endDate, keyword})]].map(([kind, name, start]) => (
                                     <li key={kind} aria-live="polite" className="flex flex-wrap items-center justify-end gap-x-2 px-4 min-h-12 border-b last:border-b-0 border-[#C9D8E6]">
                                         <span className="grow">{name}</span>
-                                        <button onClick={save} disabled={kind === "full" && downloadLoading} aria-label={`Download ${kind} report`} title="Download"
-                                                className="press p-3 text-purple-700 cursor-pointer disabled:opacity-60"><Download size={16} /></button>
+                                        <button onClick={start} disabled={downloading(kind)} aria-label={`Download ${kind} report`}
+                                                aria-describedby={saved[kind] ? `saved-${kind}` : undefined} title="Download"
+                                                className="press flex items-center gap-2 min-w-0 p-3 text-purple-700 cursor-pointer disabled:opacity-60 disabled:cursor-default">
+                                            <Download size={16} className="shrink-0" />
+                                            {saved[kind] && <span id={`saved-${kind}`} className="text-left break-all">{saved[kind]}</span>}
+                                        </button>
                                         <button onClick={() => emailReport(kind)} disabled={sending} aria-label={`Email ${kind} report`} aria-describedby={mail[kind] ? `mail-${kind}` : undefined} title="Email to me"
                                                 className="press flex items-center gap-2 min-w-0 p-3 -mr-3 text-purple-700 cursor-pointer disabled:opacity-60 disabled:cursor-default">
                                             <Mail size={16} className="shrink-0" />
