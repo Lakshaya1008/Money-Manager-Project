@@ -1,8 +1,8 @@
 // Run: node src/util/passbook.check.js
 import assert from "node:assert/strict";
-import { NEW_OTHER, accountNumber, allEntries, chooseHead, guessCategory, moneyColumns, monthTotals, parseLine,
-    passbookRows, sameEntry, shiftMonth, spendingByHead } from "./passbook.js";
-import { deleteOnLeave, deletesSettled } from "./leaveDelete.js";
+import { NEW_OTHER, accountNumber, allEntries, chooseHead, columnsFit, guessCategory, moneyColumns, monthTotals,
+    parseLine, passbookRows, sameEntry, shiftMonth, spendingByHead, statementRows } from "./passbook.js";
+import { deletesSettled, hiddenKeys, hide, sendDelete, unhide, watchHidden } from "./deletes.js";
 
 assert.deepEqual(parseLine("250 swiggy"), { type: "expense", amount: 250, name: "Swiggy", daysAgo: 0 });
 assert.deepEqual(parseLine("+1,200.50 refund yesterday"), { type: "income", amount: 1200.5, name: "Refund", daysAgo: 1 });
@@ -78,7 +78,7 @@ assert.equal(chooseHead(undefined, "Swiggy", withOther, []), 1);
 assert.equal(chooseHead(undefined, "Gift", [], []), NEW_OTHER);
 
 // entries far ahead or long ago are read too, from a server that, like ours, stops at today unless told otherwise
-const stored = ["1999-05-01", "2026-12-30", "2031-01-01"];
+const stored = ["0999-05-01", "1850-05-01", "1999-05-01", "2026-12-30", "2031-01-01"];
 const server = async ({ startDate = "2000-01-01", endDate = "2026-12-30", page }) =>
     ({ data: page ? [] : stored.filter((d) => d >= startDate && d <= endDate) });
 assert.deepEqual(await allEntries(server, "income"), stored);
@@ -91,21 +91,81 @@ assert.deepEqual(spendingByHead([{ categoryName: "constructor", amount: 0.1 }, {
 assert.ok(moneyColumns([{ amount: 1250000.5, balance: 10 }]).amount >= 108);
 assert.deepEqual(moneyColumns([]), { amount: 104, balance: 112 });
 
-// a delete sent while leaving: the next read waits for it, and a refusal is reported
+// a currency word after the number marks it too
+for (const [line, amount, name] of [["120 rs 2 coffee", 120, "2 coffee"], ["2 coffee 120rs", 120, "2 coffee"],
+    ["2 coffee 120 rupees", 120, "2 coffee"], ["120₹ 2 samosa", 120, "2 samosa"], ["2 rs 120 coffee", 120, "2 coffee"],
+    ["500 rs swiggy", 500, "Swiggy"], ["500 rsvp dinner", 500, "Rsvp dinner"]]) {
+    const parsed = parseLine(line);
+    assert.deepEqual([parsed.amount, parsed.name], [amount, name], line);
+}
+assert.match(parseLine("120 rs 2 coffee 30 rs").error, /Which number/);
+
+// money that came back is money in, whatever paid for it
+for (const line of ["500 emi cashback", "1200 advance refund", "800 loan received", "300 gas refund"]) {
+    assert.equal(parseLine(line).type, "income", line);
+}
+
+// the month before January 1000 still has four figures, so it sorts and compares right
+assert.equal(shiftMonth("1000-01", -1), "0999-12");
+
+// Statements "All entries": each row keeps its true balance, however the list is narrowed or ordered
+const book = passbookRows(
+    [{ id: 1, name: "Pay", amount: 100, date: "2026-01-01T09:00:00" }],
+    [{ id: 1, name: "Tea", amount: 10, date: "2026-02-01T23:59:00" }, { id: 2, name: "Rent", amount: 50, date: "2031-03-01T00:00:00" }],
+);
+const see = (options) => statementRows(book, options).map((r) => [r.name, r.balance]);
+assert.deepEqual(see({}), [["Rent", 40], ["Tea", 90], ["Pay", 100]]);
+assert.deepEqual(see({ sortOrder: "asc" }), [["Pay", 100], ["Tea", 90], ["Rent", 40]]);
+assert.deepEqual(see({ startDate: "2026-02-01", endDate: "2026-02-01" }), [["Tea", 90]]);
+assert.deepEqual(see({ keyword: "eN" }), [["Rent", 40]]);
+assert.deepEqual(see({ sortField: "amount" }), [["Pay", 100], ["Rent", 40], ["Tea", 90]]);
+assert.deepEqual(see({ sortField: "name", sortOrder: "asc" }), [["Pay", 100], ["Rent", 40], ["Tea", 90]]);
+assert.equal(book[0].name, "Rent"); // the rows given are left as they were
+
+// one-line rows are used only where the name keeps its room
+const usual = moneyColumns([{ amount: 250, balance: 5000 }]);
+const huge = moneyColumns([{ amount: 999999999999.99, balance: -999999999999.99 }]);
+assert.equal(columnsFit(848, usual), true);
+assert.equal(columnsFit(848, huge), false);
+assert.equal(columnsFit(700, usual), false);
+assert.equal(columnsFit(704, usual, false), true); // no delete column
+assert.equal(columnsFit(1200, huge), true);
+
+// a delete sent: the row is hidden at once, the next read waits, and a refusal puts it back and is reported
 let answer;
 let failed = false;
 let settled = false;
-deleteOnLeave(() => new Promise((resolve) => { answer = resolve; }), () => { failed = true; });
+let heard = 0;
+const stop = watchHidden(() => heard++);
+const refused = sendDelete("expense-1", () => new Promise((resolve) => { answer = resolve; }), () => { failed = true; });
+assert.ok(hiddenKeys().has("expense-1"));
 const read = deletesSettled().then(() => { settled = true; });
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert.equal(settled, false);
 answer({ ok: false, status: 500 });
-await read;
+await Promise.all([refused, read]);
 assert.equal(failed, true);
+assert.ok(!hiddenKeys().has("expense-1"));
+assert.equal(heard, 2);
 
-// a delete that never answers holds nothing up for long
-deleteOnLeave(() => new Promise(() => {}), () => {}, 20);
+// a request that throws, as when offline, puts the row back too
+await sendDelete("expense-2", () => Promise.reject(new Error("offline")), () => {});
+assert.ok(!hiddenKeys().has("expense-2"));
+
+// one that works stays hidden, and so does one that is slow to answer, which holds reads up only briefly
+await sendDelete("expense-3", async () => ({ status: 204 }), () => assert.fail("reported a delete that worked"));
+assert.ok(hiddenKeys().has("expense-3"));
+sendDelete("expense-4", () => new Promise(() => {}), () => {}, 20);
 const gaveUp = await Promise.race([deletesSettled().then(() => true),
     new Promise((resolve) => setTimeout(() => resolve(false), 1000))]);
 assert.equal(gaveUp, true);
+assert.ok(hiddenKeys().has("expense-4"));
+
+// undo
+const before = hiddenKeys();
+hide("income-1");
+assert.notEqual(hiddenKeys(), before); // a new set, so the page redraws
+unhide("income-1");
+assert.ok(!hiddenKeys().has("income-1"));
+stop();
 console.log("passbook check ok");

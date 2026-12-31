@@ -7,6 +7,7 @@ import java.math.RoundingMode;
 
 /**
  * The one look shared by every email: a bank-blue bar with the round stamp, a white card and a quiet footer.
+ * The stamp is a picture on the website, on a white disc so that it shows on the blue.
  * Tables and inline styles only, because mail apps ignore most other CSS.
  */
 public final class EmailLayout {
@@ -21,21 +22,22 @@ public final class EmailLayout {
     }
 
     /**
+     * @param site    the website's address, where the stamp picture is
      * @param name    the reader's name, escaped here
      * @param heading what the email is about
      * @param content HTML for the middle; anything typed by a user must already be escaped
      * @param footer  HTML for the small print
      */
-    public static String page(String name, String heading, String content, String footer) {
+    public static String page(String site, String name, String heading, String content, String footer) {
         return "<!DOCTYPE html><html><body style=\"margin:0;padding:0;background:#F7F8F6\">"
                 + "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#F7F8F6\">"
                 + "<tr><td align=\"center\" style=\"padding:24px 12px\">"
                 + "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:560px;"
                 + "background:#ffffff;border:1px solid #C9D8E6;" + FONT + "color:#16181D\">"
                 + "<tr><td style=\"background:" + BLUE + ";color:#ffffff;padding:16px 24px;font-size:18px;font-weight:600\">"
-                // drawn with CSS: mail apps drop SVG and often block pictures
-                + "<span style=\"display:inline-block;width:30px;height:30px;line-height:30px;margin-right:10px;border:2px solid #ffffff;"
-                + "border-radius:50%;text-align:center;vertical-align:middle\">&#8377;</span>Money Manager</td></tr>"
+                // a mail app that blocks pictures shows the rupee sign instead
+                + "<img src=\"" + HtmlUtils.htmlEscape(site) + "/email-stamp.png\" width=\"34\" height=\"34\" alt=\"&#8377;\" "
+                + "style=\"border:0;margin-right:10px;vertical-align:middle;text-align:center\">Money Manager</td></tr>"
                 + "<tr><td style=\"padding:24px;font-size:15px;line-height:1.55\">"
                 + "<p style=\"margin:0 0 4px;color:" + MUTED + "\">Hi " + HtmlUtils.htmlEscape(name == null ? "there" : name) + ",</p>"
                 + "<h1 style=\"margin:0 0 16px;font-size:20px;line-height:1.3\">" + HtmlUtils.htmlEscape(heading) + "</h1>"

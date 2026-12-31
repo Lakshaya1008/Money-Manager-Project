@@ -40,6 +40,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import java.util.ArrayList;
+import java.util.List;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -71,6 +75,9 @@ class ApiTest {
     ProfileService profiles;
     @MockitoBean
     EmailService emailService;
+
+    // the header picture, loaded from the website this server is set up with
+    private static final String STAMP = "<img src=\"http://localhost:5173/email-stamp.png\"";
     @LocalServerPort
     int port;
 
@@ -236,6 +243,53 @@ class ApiTest {
     }
 
     @Test
+    void aSearchWithNoDatesReachesOldAndFutureEntries() throws Exception {
+        String token = user();
+        long category = category(token, "EXPENSE", "Snacks");
+        expense(token, category, "10", "1899-05-05T10:00:00");
+        expense(token, category, "20", "2031-01-01T10:00:00");
+        expense(token, category, "30", null);
+
+        assertEquals(3, call("POST", "/filter", token, "{\"type\":\"expense\"}").body().size());
+    }
+
+    @Test
+    void theFullReportIsEmailedToItsOwnerWithTheDatesAndSearchAskedFor() throws Exception {
+        String token = user();
+        String email = call("GET", "/profile", token, null).body().get("email").asString();
+        long spending = category(token, "EXPENSE", "Snacks");
+        long earning = category(token, "INCOME", "Job");
+        expense(token, spending, "10", "2026-01-05T10:00:00");
+        expense(token, spending, "20", "2031-01-01T10:00:00");
+        assertEquals(201, call("POST", "/incomes", token,
+                "{\"name\":\"Pay\",\"amount\":500,\"categoryId\":" + earning + ",\"date\":\"2026-01-10T10:00:00\"}").status());
+
+        assertEquals(200, call("POST", "/email/full-excel", token, null).status());
+        assertEquals(200, call("POST", "/email/full-excel?startDate=2026-01-01T00:00:00&endDate=2026-12-31T23:59:59&keyword=pay",
+                token, null).status());
+
+        ArgumentCaptor<byte[]> files = ArgumentCaptor.forClass(byte[].class);
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService, times(2)).sendEmailWithAttachment(eq(EmailKind.REPORTS), eq(email), any(), mail.capture(),
+                files.capture(), eq("full_report.xlsx"));
+        assertTrue(mail.getValue().contains(STAMP));
+        assertEquals(List.of("Lunch", "Pay", "Lunch"), namesIn(files.getAllValues().get(0)));
+        assertEquals(List.of("Pay"), namesIn(files.getAllValues().get(1)));
+    }
+
+    // The entry names of a full report: below the stamp and header rows, up to the empty row before the totals.
+    private static List<String> namesIn(byte[] xlsx) throws Exception {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            Sheet sheet = workbook.getSheet("All Transactions");
+            List<String> names = new ArrayList<>();
+            for (int row = 2; sheet.getRow(row) != null; row++) {
+                names.add(sheet.getRow(row).getCell(2).getStringCellValue());
+            }
+            return names;
+        }
+    }
+
+    @Test
     void anotherUserCannotTouchMyEntries() throws Exception {
         String mine = user();
         String theirs = user();
@@ -316,6 +370,7 @@ class ApiTest {
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         verify(emailService, times(1)).sendEmailWithAttachment(eq(EmailKind.REMINDERS), any(), any(), body.capture(), any(), any());
         assertTrue(body.getValue().contains("&lt;b&gt;tea"));
+        assertTrue(body.getValue().contains(STAMP));
         assertTrue(body.getValue().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ")
                 .contains("Money in \u20B90 Money out \u20B95 Difference -\u20B95"));
         assertTrue(body.getValue().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ")
@@ -521,6 +576,7 @@ class ApiTest {
         }
         rateLimiter.resetPrefix("report-mail:");
         assertEquals(429, call("POST", "/email/expense-excel", token, null).status());
+        assertEquals(429, call("POST", "/email/full-excel", token, null).status());
 
         clearSignUpLimit();
         for (int i = 0; i < 20; i++) {
@@ -538,6 +594,7 @@ class ApiTest {
         verify(emailService, timeout(3000)).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
         var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)").matcher(mail.getValue());
         assertTrue(link.find());
+        assertTrue(mail.getValue().contains(STAMP));
 
         assertEquals(200, call("POST", "/reset-password", null,
                 "{\"token\":\"" + link.group(1) + "\",\"newPassword\":\"newsecret123\"}").status());

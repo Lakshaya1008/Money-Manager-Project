@@ -204,7 +204,7 @@ public class NotificationService {
 
     private void sendReminder(ProfileEntity profile) {
         emailService.sendEmail(EmailKind.REMINDERS, profile.getEmail(), "Daily reminder: Log your income & expenses",
-                EmailLayout.page(profile.getFullName(), "Anything to write down today?",
+                EmailLayout.page(frontendUrl, profile.getFullName(), "Anything to write down today?",
                         EmailLayout.paragraph("Add today's income and expenses while you still remember them.")
                                 + EmailLayout.paragraph("One line is enough, for example: 250 swiggy")
                                 + EmailLayout.button("Open Money Manager", frontendUrl),
@@ -247,7 +247,7 @@ public class NotificationService {
         ByteArrayOutputStream file = new ByteArrayOutputStream();
         excelService.writeFullReportToExcel(file, incomes, expenses);
         emailService.sendEmailWithAttachment(EmailKind.REMINDERS, profile.getEmail(), "Daily Report — " + label,
-                EmailLayout.page(profile.getFullName(), "Your day, " + label, content.toString(), footer(profile)),
+                EmailLayout.page(frontendUrl, profile.getFullName(), "Your day, " + label, content.toString(), footer(profile)),
                 file.toByteArray(), "daily_report_" + date + ".xlsx");
     }
 

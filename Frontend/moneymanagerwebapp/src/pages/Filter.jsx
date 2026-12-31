@@ -1,12 +1,25 @@
 import Dashboard from "../components/Dashboard.jsx";
 import { useUser } from "../hooks/useUser.jsx";
 import { Download, Mail, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import axiosConfig from "../util/axiosConfig.jsx";
 import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
 import { useAppContext } from "../context/AppContext.jsx";
 import { formatDate, formatMoney } from "../util/util.js";
+import { passbookRows, statementRows } from "../util/passbook.js";
+import { readEntries } from "../util/passbookStore.js";
+import { hiddenKeys, watchHidden } from "../util/deletes.js";
+import Book from "../components/Book.jsx";
+
+const sum = (list) => list.reduce((paise, t) => paise + Math.round(t.amount * 100), 0) / 100;
+
+// The full report's dates as the server reads them: whole days.
+const fullReport = ({ startDate, endDate, keyword }) => ({
+    ...(startDate && { startDate: `${startDate}T00:00:00` }),
+    ...(endDate && { endDate: `${endDate}T23:59:59` }),
+    ...(keyword && { keyword }),
+});
 
 const Filter = () => {
     useUser();
@@ -19,6 +32,8 @@ const Filter = () => {
     const [sortField, setSortField] = useState("date");
     const [sortOrder, setSortOrder] = useState("desc");
     const [transactions, setTransactions] = useState([]);
+    const [book, setBook] = useState(null); // {incomes, expenses}, read for "All entries"
+    const hidden = useSyncExternalStore(watchHidden, hiddenKeys); // entries deleted or about to be
     const [loading, setLoading] = useState(false);
     const [downloadLoading, setDownloadLoading] = useState(false);
     const [mail, setMail] = useState({}); // report kind -> what its email button says
@@ -26,6 +41,26 @@ const Filter = () => {
     const sending = Object.values(mail).includes("Sending…");
 
     const PAGE_SIZE = 100;
+
+    // All entries are read at once: each row's balance needs everything before it.
+    const loadAll = async (filters) => {
+        if (filters.startDate && filters.endDate && filters.startDate > filters.endDate) {
+            toast.error("Start date cannot be after end date");
+            return;
+        }
+        setLoading(true);
+        try {
+            const [incomes, expenses] = await Promise.all([readEntries("income"), readEntries("expense")]);
+            setBook({incomes, expenses});
+            setTransactions([]);
+            setHasMore(false);
+            setApplied(filters);
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Failed to fetch transactions");
+        } finally {
+            setLoading(false);
+        }
+    };
 
     // Page 0 starts a new search; later pages repeat the search that is on screen.
     const loadPage = async (filters, page) => {
@@ -52,7 +87,8 @@ const Filter = () => {
         const filters = {type, keyword, sortField, sortOrder};
         if (startDate) filters.startDate = startDate;
         if (endDate) filters.endDate = endDate;
-        loadPage(filters, 0);
+        if (type === "all") loadAll(filters);
+        else loadPage(filters, 0);
     };
 
     // Day 0 of a month is the last day of the month before it.
@@ -82,7 +118,11 @@ const Filter = () => {
         const say = (text) => setMail((current) => ({...current, [kind]: text}));
         say("Sending…");
         try {
-            await axiosConfig.post(kind === "income" ? API_ENDPOINTS.EMAIL_INCOME_EXCEL : API_ENDPOINTS.EMAIL_EXPENSE_EXCEL);
+            if (kind === "full") {
+                await axiosConfig.post(API_ENDPOINTS.EMAIL_FULL_EXCEL, null, {params: fullReport({startDate, endDate, keyword})});
+            } else {
+                await axiosConfig.post(kind === "income" ? API_ENDPOINTS.EMAIL_INCOME_EXCEL : API_ENDPOINTS.EMAIL_EXPENSE_EXCEL);
+            }
             say(`Sent to ${user?.email || "your email"}`);
         } catch (error) {
             say("");
@@ -104,15 +144,25 @@ const Filter = () => {
         }
     };
 
-    const total = transactions.reduce((paise, t) => paise + Math.round(t.amount * 100), 0) / 100;
+    const showAll = applied.type === "all";
+    // Deleted entries are taken out before adding up, so each balance matches the passbook.
+    const entries = useMemo(() => {
+        if (!showAll) return transactions.filter((t) => !hidden.has(`${applied.type}-${t.id}`));
+        if (!book) return [];
+        const here = (kind) => (e) => !hidden.has(`${kind}-${e.id}`);
+        return statementRows(passbookRows(book.incomes.filter(here("income")), book.expenses.filter(here("expense"))), applied);
+    }, [showAll, transactions, book, hidden, applied]);
+    const total = sum(entries);
     const signed = (amount) => `${applied.type === "income" ? "+" : "-"}₹${formatMoney(amount)}`;
     // The amount column is as wide as its longest figure, so none breaks or spills out. Names give up the room.
     // The print font's characters are all 0.6 of the font size wide.
-    const longest = transactions.reduce((most, t) => Math.max(most, signed(t.amount).length), 8);
+    const longest = showAll ? 8 : entries.reduce((most, t) => Math.max(most, signed(t.amount).length), 8);
     const field = "field w-full";
     const label = "block text-sm font-medium mb-1";
 
     const handleDownloadFiltered = async () => {
+        // "All entries" is the full report, with the dates and search that are on screen.
+        if (showAll) return downloadFull(applied);
         setDownloadLoading(true);
         try {
             const params = {type: applied.type, sortField: applied.sortField, sortOrder: applied.sortOrder};
@@ -124,7 +174,7 @@ const Filter = () => {
             const url = window.URL.createObjectURL(new Blob([response.data]));
             const link = document.createElement("a");
             link.href = url;
-            link.setAttribute("download", `${applied.type}_filtered_${applied.startDate || "all"}_to_${applied.endDate || "today"}.xlsx`);
+            link.setAttribute("download", `${applied.type}_filtered_${applied.startDate || "all"}_to_${applied.endDate || "latest"}.xlsx`);
             document.body.appendChild(link);
             link.click();
             link.remove();
@@ -137,19 +187,15 @@ const Filter = () => {
         }
     };
 
-    const handleDownloadFullReport = async () => {
+    const downloadFull = async (filters) => {
         setDownloadLoading(true);
         try {
-            const params = {};
-            if (startDate) params.startDate = `${startDate}T00:00:00`;
-            if (endDate) params.endDate = `${endDate}T23:59:59`;
-            if (keyword) params.keyword = keyword;
-
-            const response = await axiosConfig.get(API_ENDPOINTS.DOWNLOAD_FULL_REPORT, { params, responseType: "blob" });
+            const response = await axiosConfig.get(API_ENDPOINTS.DOWNLOAD_FULL_REPORT,
+                { params: fullReport(filters), responseType: "blob" });
             const url = window.URL.createObjectURL(new Blob([response.data]));
             const link = document.createElement("a");
             link.href = url;
-            link.setAttribute("download", `full_report_${startDate || "all"}_to_${endDate || "today"}.xlsx`);
+            link.setAttribute("download", `full_report_${filters.startDate || "all"}_to_${filters.endDate || "latest"}.xlsx`);
             document.body.appendChild(link);
             link.click();
             link.remove();
@@ -179,6 +225,7 @@ const Filter = () => {
                                     <select value={type} id="type" className={field} onChange={e => setType(e.target.value)}>
                                         <option value="income">Income</option>
                                         <option value="expense">Expense</option>
+                                        <option value="all">All entries</option>
                                     </select>
                                 </div>
                                 <div>
@@ -220,17 +267,18 @@ const Filter = () => {
 
                     <section className="panel tabular-nums">
                         <div className="panel-head flex-wrap py-2">
-                            <h2>{applied.type === "income" ? "Income" : "Expenses"}
-                                {transactions.length > 0 && ` · ${transactions.length} result${transactions.length !== 1 ? "s" : ""}`}</h2>
-                            {transactions.length > 0 && (
+                            <h2>{showAll ? "All entries" : applied.type === "income" ? "Income" : "Expenses"}
+                                {entries.length > 0 && ` · ${entries.length} result${entries.length !== 1 ? "s" : ""}`}</h2>
+                            {entries.length > 0 && (
                                 <button onClick={handleDownloadFiltered} disabled={downloadLoading}
                                         className="press flex items-center gap-2 px-3 py-1.5 bg-purple-600 text-white text-sm rounded cursor-pointer disabled:opacity-60">
                                     <Download size={14} /> {downloadLoading ? "Downloading..." : "Download these"}
                                 </button>
                             )}
                         </div>
-                        {!loading && transactions.length === 0 && <p className="p-4 text-gray-600">Nothing matches these filters</p>}
-                        {transactions.length > 0 && (
+                        {!loading && entries.length === 0 && <p className="p-4 text-gray-600">Nothing matches these filters</p>}
+                        {showAll && entries.length > 0 && <Book rows={entries} className="border-0" />}
+                        {!showAll && entries.length > 0 && (
                             <table className="w-full table-fixed">
                                 <thead className="text-[13px] text-left">
                                     <tr className="border-b border-[#C9D8E6]">
@@ -242,7 +290,7 @@ const Filter = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="dot uppercase">
-                                    {transactions.map((t) => (
+                                    {entries.map((t) => (
                                         <tr key={t.id} className="border-b border-[#C9D8E6]">
                                             <td className="px-4 py-3 text-sm whitespace-nowrap hidden sm:table-cell">{formatDate(t.date)}</td>
                                             <td className="px-4 py-3 truncate">{t.name}
@@ -255,11 +303,14 @@ const Filter = () => {
                                 </tbody>
                             </table>
                         )}
-                        {transactions.length > 0 && (
-                            <p className="flex justify-between gap-3 px-4 py-3 bg-purple-50 font-semibold">
-                                <span>Total shown</span><span className="dot">₹{formatMoney(total)}</span>
+                        {entries.length > 0 && (showAll
+                            ? [["Money in shown", "income"], ["Spent shown", "expense"]]
+                            : [["Total shown", null]]).map(([name, kind]) => (
+                            <p key={name} className="flex justify-between gap-3 px-4 py-3 bg-purple-50 font-semibold">
+                                <span>{name}</span>
+                                <span className="dot">₹{formatMoney(kind ? sum(entries.filter((e) => e.type === kind)) : total)}</span>
                             </p>
-                        )}
+                        ))}
                         {loading && <p className="p-4 text-gray-600">Loading entries…</p>}
                         {hasMore && !loading && (
                             <button type="button" className="w-full min-h-12 text-purple-700 underline cursor-pointer"
@@ -272,11 +323,14 @@ const Filter = () => {
                         <section className="panel">
                             <h2 className="panel-head">Excel reports</h2>
                             <ul className="text-sm">
-                                {[["income", "This month's income"], ["expense", "This month's expenses"]].map(([kind, name]) => (
-                                    <li key={kind} aria-live="polite" className="flex flex-wrap items-center justify-end gap-x-2 px-4 min-h-12 border-b border-[#C9D8E6]">
+                                {[["income", "This month's income", () => download("income")],
+                                    ["expense", "This month's expenses", () => download("expense")],
+                                    ["full", "Full report, with the dates and search above",
+                                        () => downloadFull({startDate, endDate, keyword})]].map(([kind, name, save]) => (
+                                    <li key={kind} aria-live="polite" className="flex flex-wrap items-center justify-end gap-x-2 px-4 min-h-12 border-b last:border-b-0 border-[#C9D8E6]">
                                         <span className="grow">{name}</span>
-                                        <button onClick={() => download(kind)} aria-label={`Download ${kind} report`} title="Download"
-                                                className="press p-3 text-purple-700 cursor-pointer"><Download size={16} /></button>
+                                        <button onClick={save} disabled={kind === "full" && downloadLoading} aria-label={`Download ${kind} report`} title="Download"
+                                                className="press p-3 text-purple-700 cursor-pointer disabled:opacity-60"><Download size={16} /></button>
                                         <button onClick={() => emailReport(kind)} disabled={sending} aria-label={`Email ${kind} report`} aria-describedby={mail[kind] ? `mail-${kind}` : undefined} title="Email to me"
                                                 className="press flex items-center gap-2 min-w-0 p-3 -mr-3 text-purple-700 cursor-pointer disabled:opacity-60 disabled:cursor-default">
                                             <Mail size={16} className="shrink-0" />
@@ -285,10 +339,6 @@ const Filter = () => {
                                     </li>
                                 ))}
                             </ul>
-                            <button onClick={handleDownloadFullReport} disabled={downloadLoading}
-                                    className="flex items-center gap-2 w-full px-4 min-h-12 text-sm text-purple-700 text-left cursor-pointer hover:bg-purple-50 disabled:opacity-60">
-                                <Download size={16} /> Full report, with the dates and search above
-                            </button>
                         </section>
                 </div>
             </div>

@@ -1,8 +1,9 @@
-import {useEffect, useMemo, useRef, useState} from "react";
+import {useEffect, useMemo, useRef, useState, useSyncExternalStore} from "react";
 import {Link} from "react-router";
 import toast from "react-hot-toast";
 import Dashboard from "../components/Dashboard.jsx";
 import Modal from "../components/Modal.jsx";
+import Book from "../components/Book.jsx";
 import PageTurn from "../components/PageTurn.jsx";
 import SaveStamp from "../components/SaveStamp.jsx";
 import {Charts, Totals} from "../components/Summary.jsx";
@@ -10,9 +11,9 @@ import EditExpenseForm from "../components/EditExpenseForm.jsx";
 import EditIncomeForm from "../components/EditIncomeForm.jsx";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
-import {formatDate, formatMoney} from "../util/util.js";
-import {NEW_OTHER, chooseHead, isOther, moneyColumns, parseLine, passbookRows, sameEntry} from "../util/passbook.js";
-import {deleteOnLeave} from "../util/leaveDelete.js";
+import {formatMoney} from "../util/util.js";
+import {NEW_OTHER, chooseHead, isOther, parseLine, passbookRows, sameEntry} from "../util/passbook.js";
+import {hiddenKeys, hide, sendDelete, unhide, watchHidden} from "../util/deletes.js";
 import {keep, readPassbook, recall} from "../util/passbookStore.js";
 import {useUser} from "../hooks/useUser.jsx";
 
@@ -29,7 +30,7 @@ const Passbook = () => {
     const [line, setLine] = useState("");
     const [picks, setPicks] = useState({}); // {kind, head} when the user overrules a guess
     const [saving, setSaving] = useState(false);
-    const [hidden, setHidden] = useState(() => new Set());
+    const hidden = useSyncExternalStore(watchHidden, hiddenKeys); // entries deleted or about to be
     const [printed, setPrinted] = useState("");
     const [undo, setUndo] = useState(null); // {text, run}
     const [editing, setEditing] = useState(null);
@@ -54,9 +55,9 @@ const Passbook = () => {
         if (!p) return;
         pending.current = null;
         clearTimeout(p.timer);
-        deleteOnLeave(
+        sendDelete(p.entry.key,
             () => fetch(deleteUrl(p.entry), {method: "DELETE", keepalive: true, headers: {Authorization: `Bearer ${p.token}`}}),
-            () => toast.error(`Could not delete ${p.entry.name}. It is still in your passbook.`));
+            () => toast.error(`Could not delete ${p.entry.name}. It is back in your passbook.`));
     };
 
     useEffect(() => {
@@ -69,12 +70,10 @@ const Passbook = () => {
         };
     }, []);
 
-    // Kept for the next turn to this page, without the rows that are deleted or about to be.
+    // Kept for the next turn to this page. Deleted rows are left out where they are shown.
     useEffect(() => {
-        if (!data) return;
-        const here = (type) => (e) => !hidden.has(`${type}-${e.id}`);
-        keep({...data, incomes: data.incomes.filter(here("income")), expenses: data.expenses.filter(here("expense"))}, readBy);
-    }, [data, hidden, readBy]);
+        if (data) keep(data, readBy);
+    }, [data, readBy]);
 
     const rows = useMemo(
         () => (data ? passbookRows(data.incomes, data.expenses).filter((r) => !hidden.has(r.key)) : []),
@@ -89,7 +88,6 @@ const Passbook = () => {
     const hasOther = heads.some(isOther);
     const headId = draft && !draft.error
         ? chooseHead(picks.head, draft.name, heads, shown.filter((r) => r.type === draft.type)) : "";
-    const columns = useMemo(() => moneyColumns(shown), [shown]);
     const pick = (key, value) => setPicks((p) => ({...p, [key]: value}));
 
     const offerUndo = (text, run) => {
@@ -98,25 +96,19 @@ const Passbook = () => {
         undoTimer.current = setTimeout(() => setUndo(null), 5000);
     };
 
-    const unhide = (key) => setHidden((h) => new Set([...h].filter((k) => k !== key)));
-
-    const commitDelete = async () => {
+    const commitDelete = () => {
         const p = pending.current;
         if (!p) return;
         pending.current = null;
         clearTimeout(p.timer);
-        try {
-            await axiosConfig.delete(deleteUrl(p.entry));
-        } catch (error) {
-            unhide(p.entry.key);
-            toast.error(errorText(error, `Could not delete ${p.entry.name}`));
-        }
+        sendDelete(p.entry.key, () => axiosConfig.delete(deleteUrl(p.entry)),
+            (error) => toast.error(errorText(error, `Could not delete ${p.entry.name}`)));
     };
 
     const remove = (entry) => {
         commitDelete();
         if (entry.key === printed) setPrinted("");
-        setHidden((h) => new Set(h).add(entry.key));
+        hide(entry.key);
         pending.current = {entry, token: localStorage.getItem("token"), timer: setTimeout(commitDelete, 5000)};
         offerUndo(`Deleted ${entry.name}`, () => {
             clearTimeout(pending.current?.timer);
@@ -156,14 +148,9 @@ const Passbook = () => {
             setPrinted(entry.key);
             const list = draft.type === "income" ? "incomes" : "expenses";
             setData((d) => ({...d, [list]: [...d[list], saved]}));
-            offerUndo(`Saved ${formatMoney(draft.amount)} ${draft.name}`, async () => {
-                try {
-                    await axiosConfig.delete(deleteUrl(entry));
-                    setData((d) => ({...d, [list]: d[list].filter((x) => x.id !== saved.id)}));
-                } catch (error) {
-                    toast.error(errorText(error, "Could not undo"));
-                }
-            });
+            offerUndo(`Saved ${formatMoney(draft.amount)} ${draft.name}`, () => sendDelete(entry.key,
+                () => axiosConfig.delete(deleteUrl(entry)),
+                (error) => toast.error(errorText(error, "Could not undo"))));
         } catch (error) {
             toast.error(errorText(error, "Could not save"));
         } finally {
@@ -233,32 +220,15 @@ const Passbook = () => {
                 </div>
                 </div>
 
-                <section className="book lg:mt-2" style={{"--money-col": `${columns.amount}px`, "--balance-col": `${columns.balance}px`}}>
-                    <p className="px-3 py-2 text-[13px] text-gray-600">Newest entry first</p>
-                    <div className="row row-head" aria-hidden="true">
-                        <span className="c-date">Date</span><span className="c-what">Particulars</span><span className="c-head">Head</span>
-                        <span className="c-wd">Withdrawals</span><span className="c-dp">Deposits</span><span className="c-bal">Balance</span>
-                    </div>
-                    {!data && (failed
-                        ? <p className="p-4">Could not open your passbook. <button onClick={load} className="underline cursor-pointer">Try again</button></p>
-                        : <p className="p-4 text-gray-600">Opening your passbook…</p>)}
-                    {data && !shown.length && <p className="p-4 text-gray-600">No entries yet. Your first one prints here.</p>}
-                    {/* shortcut: every entry is drawn at once; page the list if passbooks reach a few thousand rows */}
-                    {shown.map((r) => (
-                        <div key={r.key} className={`row ${r.key === printed ? "print" : ""}`}>
-                            <span className="c-date">{formatDate(r.date.slice(0, 10))}</span>
-                            <button onClick={() => setEditing(r)} className="c-what uppercase text-left truncate cursor-pointer"
-                                    aria-label={`Edit ${r.name}`}>{r.name}</button>
-                            <span className="c-head truncate text-gray-700">{r.categoryName}</span>
-                            <span className="c-wd text-[#8A1C1C]">{r.type === "expense" && <><i className="not-italic sm-only">-</i>{formatMoney(r.amount)}</>}</span>
-                            <span className="c-dp text-[#1F6B3A]">{r.type === "income" && <><i className="not-italic sm-only">+</i>{formatMoney(r.amount)}</>}</span>
-                            <span className="c-bal">{formatMoney(r.balance)}</span>
-                            <button onClick={() => remove(r)} className="c-del press text-[#8A1C1C] text-xl cursor-pointer"
-                                    aria-label={`Delete ${r.name}`}>×</button>
-                        </div>
-                    ))}
-                    <PageTurn page="/dashboard" />
-                </section>
+                <Book className="lg:mt-2" rows={shown} printed={printed} onEdit={setEditing} onRemove={remove}
+                      top={<p className="px-3 py-2 text-[13px] text-gray-600">Newest entry first</p>}
+                      message={<>
+                          {!data && (failed
+                              ? <p className="p-4">Could not open your passbook. <button onClick={load} className="underline cursor-pointer">Try again</button></p>
+                              : <p className="p-4 text-gray-600">Opening your passbook…</p>)}
+                          {data && !shown.length && <p className="p-4 text-gray-600">No entries yet. Your first one prints here.</p>}
+                      </>}
+                      bottom={<PageTurn page="/dashboard" />} />
 
                 <p className="mt-3 text-sm">
                     <Link to="/filter" className="underline text-purple-700">Search statements and get Excel reports</Link>

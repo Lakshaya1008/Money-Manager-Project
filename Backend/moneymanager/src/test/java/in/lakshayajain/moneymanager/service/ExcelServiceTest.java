@@ -75,6 +75,17 @@ class ExcelServiceTest {
     }
 
     @Test
+    void datesExcelCannotHoldAreWrittenAsText() throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        excelService.writeExpensesToExcel(output, List.of(ExpenseDTO.builder().name("Old").categoryName("y")
+                .amount(new BigDecimal("1")).date(LocalDateTime.of(1899, 5, 5, 10, 0)).build()));
+
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
+            assertEquals("05 May 1899", workbook.getSheet("Expenses").getRow(2).getCell(4).getStringCellValue());
+        }
+    }
+
+    @Test
     void amountsAreRupeesGroupedTheIndianWayAndTotalled() throws Exception {
         List<ExpenseDTO> expenses = java.util.stream.Stream.of("500", "1250000", "12500000")
                 .map(amount -> ExpenseDTO.builder().name("x").categoryName("y").amount(new BigDecimal(amount))

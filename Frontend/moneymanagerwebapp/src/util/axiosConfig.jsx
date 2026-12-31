@@ -1,6 +1,6 @@
 import axios from "axios";
 import toast from "react-hot-toast";
-import {deletesSettled} from "./leaveDelete.js";
+import {deletesSettled} from "./deletes.js";
 import {turnSettled} from "./pageTurn.js";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8081/api/v1.0";
@@ -25,8 +25,11 @@ axiosConfig.interceptors.request.use(
     (error) => Promise.reject(error)
 );
 
-// A page opened right after an entry was deleted waits for that delete.
-axiosConfig.interceptors.request.use(async (config) => { await deletesSettled(); return config; });
+// A page opened right after an entry was deleted waits for that delete. A delete itself cannot wait: it is the one.
+axiosConfig.interceptors.request.use(async (config) => {
+    if (config.method !== "delete") await deletesSettled();
+    return config;
+});
 
 // Tell the user why a request is slow while a sleeping server starts.
 let pending = 0;

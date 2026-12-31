@@ -8,29 +8,50 @@ const WORDS = {
     Shopping: /\b(?:amazon|flipkart|myntra|shoe|shirt|clothes|shopping)s?\b/,
     Salary: /\b(?:salary|stipend|payslip)s?\b/,
 };
+// Money that came back is money in, whatever paid for it: "emi cashback", "advance refund".
+const BACK = /\b(?:refund(?:ed)?|cashback|received)s?\b/;
 // These words mean money in, unless another says the money went out: "maid salary", "loan interest".
-const INCOME = /\b(?:salary|salaries|stipend|payslip|refund(?:ed)?|cashback|received|interest|freelance)s?\b/;
+const INCOME = /\b(?:salary|salaries|stipend|payslip|interest|freelance)s?\b/;
 const SPENDING = /\b(?:maid|driver|cook|nanny|gardener|watchman|loan|emi|paid|advance)s?\b/;
+
+// A number on its own, with the currency written before it ("rs 120") or after it ("120rs", "120 rupees").
+const NUMBER = /(^|\s)(\+)?((?:₹|rs\.?)\s*)?(\d[\d,]*(?:\.\d+)?)(\s*(?:₹|rs\.?|rupees?))?(?=\s|$)/gi;
+
+function findNumbers(text) {
+    const numbers = [...text.matchAll(NUMBER)].map((m) => ({
+        start: m.index, end: m.index + m[0].length, value: Number(m[4].replace(/,/g, "")),
+        plus: !!m[2], before: !!m[3], after: !!m[5], suffix: m[5]?.length ?? 0,
+    }));
+    // In "2 rs 120" the currency sits between two numbers: it goes with the bigger one.
+    numbers.forEach((n, i) => {
+        const next = numbers[i + 1];
+        if (!n.after || !next || next.before || next.start !== n.end || next.value <= n.value) return;
+        n.after = false;
+        n.end -= n.suffix;
+        next.before = true;
+        next.start = n.end;
+    });
+    return numbers;
+}
 
 export function parseLine(line) {
     let text = String(line || "").trim();
     let daysAgo = 0;
     if (/\byesterday\b/i.test(text)) { daysAgo = 1; text = text.replace(/\byesterday\b/i, " "); }
-    const numbers = [...text.matchAll(/(^|\s)(\+)?((?:₹|rs\.?)\s*)?(\d[\d,]*(\.\d+)?)(?=\s|$)/gi)];
+    const numbers = findNumbers(text);
     if (!numbers.length) return { error: "Add an amount, like 250 swiggy" };
     // A ₹, rs or + says which number is the money. Without one it is the first, if that is also the biggest.
-    const value = (n) => Number(n[4].replace(/,/g, ""));
-    const marked = numbers.filter((n) => n[2] || n[3]);
-    const first = numbers.every((n, i) => i === 0 || value(n) < value(numbers[0])) ? numbers[0] : null;
+    const marked = numbers.filter((n) => n.plus || n.before || n.after);
+    const first = numbers.every((n, i) => i === 0 || n.value < numbers[0].value) ? numbers[0] : null;
     const m = marked.length === 1 ? marked[0] : marked.length ? null : first;
     if (!m) return { error: "Which number is the amount? Put ₹ or rs before it, like 2 coffee rs 120" };
-    const amount = Math.round(value(m) * 100) / 100;
+    const amount = Math.round(m.value * 100) / 100;
     if (!(amount >= 0.01) || amount >= 1e12) return { error: "Use an amount from 0.01 up to 12 digits" };
-    let name = (text.slice(0, m.index) + " " + text.slice(m.index + m[0].length)).replace(/\s+/g, " ").trim();
+    let name = (text.slice(0, m.start) + " " + text.slice(m.end)).replace(/\s+/g, " ").trim();
     if (!name) return { error: "Add a name, like 250 swiggy" };
     if (name.length > 255) return { error: "Keep the name under 255 characters" };
     const lower = name.toLowerCase();
-    const type = m[2] || (INCOME.test(lower) && !SPENDING.test(lower)) ? "income" : "expense";
+    const type = m.plus || BACK.test(lower) || (INCOME.test(lower) && !SPENDING.test(lower)) ? "income" : "expense";
     return { type, amount, name: name[0].toUpperCase() + name.slice(1), daysAgo };
 }
 
@@ -68,11 +89,11 @@ export function chooseHead(picked, name, categories, pastEntries) {
 
 export const PAGE_SIZE = 500; // the most /filter returns at once
 
-// Every entry, however old or far ahead: left to itself the server stops at today.
+// Every entry, however old or far ahead. The dates are sent for a server that would otherwise stop at today.
 export async function allEntries(post, type) {
     const all = [];
     for (let page = 0; ; page++) {
-        const { data } = await post({ type, startDate: "1900-01-01", endDate: "9999-12-31", sortOrder: "desc", size: PAGE_SIZE, page });
+        const { data } = await post({ type, startDate: "0001-01-01", endDate: "9999-12-31", sortOrder: "desc", size: PAGE_SIZE, page });
         all.push(...data);
         if (data.length < PAGE_SIZE) return all;
     }
@@ -94,6 +115,11 @@ export function moneyColumns(rows) {
     };
 }
 
+// The one-line rows: date, name, head, two money columns, balance and the delete button. Below this
+// the name gets less than 140px, so the rows are stacked instead.
+export const columnsFit = (width, { amount, balance }, removable = true) =>
+    width >= (removable ? 418 : 384) + 2 * amount + balance;
+
 // Made up for the passbook's first page. It is not a bank account number.
 export const accountNumber = (id) => `MM ${String(id ?? 0).padStart(8, "0").replace(/(\d{4})$/, " $1")}`;
 
@@ -101,7 +127,7 @@ export const accountNumber = (id) => `MM ${String(id ?? 0).padStart(8, "0").repl
 export const shiftMonth = (month, by) => {
     const [y, m] = month.split("-").map(Number);
     const total = y * 12 + m - 1 + by;
-    return `${Math.floor(total / 12)}-${String(total % 12 + 1).padStart(2, "0")}`;
+    return `${String(Math.floor(total / 12)).padStart(4, "0")}-${String(total % 12 + 1).padStart(2, "0")}`;
 };
 
 export function monthTotals(rows, month) {
@@ -122,4 +148,18 @@ export function passbookRows(incomes, expenses) {
         paise += Math.round(e.amount * 100) * (e.type === "income" ? 1 : -1);
         return { ...e, key: `${e.type}-${e.id}`, balance: paise / 100 };
     }).reverse();
+}
+
+// The Statements "All entries" list: the passbook's own rows, so each keeps its true balance,
+// narrowed and ordered the way the server does it for one kind of entry. Takes rows newest first.
+export function statementRows(rows, { keyword = "", startDate, endDate, sortField = "date", sortOrder = "desc" }) {
+    const wanted = keyword.toLowerCase();
+    const found = rows.filter((r) => {
+        const day = r.date.slice(0, 10);
+        return (!startDate || day >= startDate) && (!endDate || day <= endDate) && r.name.toLowerCase().includes(wanted);
+    });
+    found.reverse(); // oldest first
+    if (sortField === "amount") found.sort((a, b) => a.amount - b.amount);
+    if (sortField === "name") found.sort((a, b) => a.name.localeCompare(b.name));
+    return sortOrder === "desc" ? found.reverse() : found;
 }

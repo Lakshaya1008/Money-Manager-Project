@@ -56,7 +56,7 @@ class ExcelControllerTest {
         inOrder.verify(incomeService).filterIncomes(null, null, "", sort);
         inOrder.verify(expenseService).filterExpenses(null, null, "", sort);
         inOrder.verify(response).setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        inOrder.verify(response).setHeader(eq("Content-Disposition"), eq("attachment; filename=full_report_all_to_today.xlsx"));
+        inOrder.verify(response).setHeader(eq("Content-Disposition"), eq("attachment; filename=full_report_all_to_latest.xlsx"));
         inOrder.verify(response).getOutputStream();
         inOrder.verify(excelService).writeFullReportToExcel(outputStream, incomes, expenses);
     }
