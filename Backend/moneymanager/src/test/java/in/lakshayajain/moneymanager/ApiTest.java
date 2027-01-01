@@ -1299,6 +1299,24 @@ class ApiTest {
     }
 
     @Test
+    void theSameAccountSentTwiceAtOnceAnswersBothTimes() throws Exception {
+        String token = user();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            for (int round = 0; round < 3; round++) {
+                String body = "{\"name\":\"Bank " + round + "\",\"type\":\"BANK\",\"requestKey\":\"" + UUID.randomUUID() + "\"}";
+                for (var send : pool.invokeAll(java.util.Collections.nCopies(8,
+                        (java.util.concurrent.Callable<Reply>) () -> call("POST", "/accounts", token, body)))) {
+                    assertEquals(201, send.get().status(), String.valueOf(send.get().body()));
+                }
+            }
+        } finally {
+            pool.shutdown();
+        }
+        assertEquals(4, call("GET", "/accounts", token, null).body().size()); // Cash and three banks
+    }
+
+    @Test
     void anAccountWithMoneyInItCannotBeClosed() throws Exception {
         String token = user();
         long bank = openAccount(token, "{\"name\":\"Spare\",\"type\":\"BANK\",\"balance\":7000}");
