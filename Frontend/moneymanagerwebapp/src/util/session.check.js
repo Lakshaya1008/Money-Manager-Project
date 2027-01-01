@@ -17,9 +17,9 @@ assert.equal(sessionEnded("not-a-token", now), true);
 assert.equal(sessionEnded("", now), true);
 
 // the tab remembers that a sign-in ran out, until the next sign-in
-const use = (value) => Object.defineProperty(globalThis, "sessionStorage", {configurable: true, get: value});
+const storageIs = (value) => Object.defineProperty(globalThis, "sessionStorage", {configurable: true, get: value});
 const kept = new Map();
-use(() => ({getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k)}));
+storageIs(() => ({getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k)}));
 assert.equal(sessionRanOut(), false);
 noteSessionRanOut();
 assert.equal(sessionRanOut(), true);
@@ -27,7 +27,7 @@ forgetSessionRanOut();
 assert.equal(sessionRanOut(), false);
 
 // a browser that blocks storage only loses the message
-use(() => { throw new Error("storage is blocked"); });
+storageIs(() => { throw new Error("storage is blocked"); });
 noteSessionRanOut();
 forgetSessionRanOut();
 assert.equal(sessionRanOut(), false);

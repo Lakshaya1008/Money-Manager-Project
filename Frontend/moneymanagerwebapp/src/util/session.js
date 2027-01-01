@@ -11,9 +11,9 @@ export function sessionEnded(token, now = Date.now()) {
 
 // Remembers, for this tab, that a sign-in ran out, so that the sign-in page can say why it is there.
 const RAN_OUT = "session-ran-out";
-const quietly = (use) => {
+const quietly = (action) => {
     try {
-        return use(sessionStorage);
+        return action(sessionStorage);
     } catch {
         return null; // storage blocked: only the message is lost
     }
