@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /** One entry, as a request and as a reply. A request leaves out what it does not change. */
-@Builder(toBuilder = true)
+@Builder
 public record TransactionDTO(
         Long id,
         TransactionType type,

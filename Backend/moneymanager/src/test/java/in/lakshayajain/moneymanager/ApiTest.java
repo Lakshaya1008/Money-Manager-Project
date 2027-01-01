@@ -1119,6 +1119,34 @@ class ApiTest {
     }
 
     @Test
+    void changesToOneEntryAtOnceAllLand() throws Exception {
+        String token = user();
+        long bank = account(token, "Bank", "100");
+        long id = transfer(token, bank, cash(token), "40", "").body().get("id").asLong();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            for (var change : pool.invokeAll(java.util.Collections.nCopies(16,
+                    (java.util.concurrent.Callable<Reply>) () -> call("PUT", "/transactions/" + id, token, "{\"amount\":25}")))) {
+                assertEquals(200, change.get().status(), String.valueOf(change.get().body()));
+            }
+        } finally {
+            pool.shutdown();
+        }
+        assertEquals("75.00", balance(token, bank));
+    }
+
+    @Test
+    void anAccountLeftWithoutCashGetsItWithItsFirstEntry() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Snacks");
+        jdbc.update("DELETE FROM accounts WHERE profile_id = ?", profileOf(token));
+
+        expense(token, spending, "5", null);
+
+        assertEquals("-5.00", balance(token, cash(token)));
+    }
+
+    @Test
     void aSearchCanBeSortedByAmount() throws Exception {
         String token = user();
         long spending = category(token, "EXPENSE", "Snacks");

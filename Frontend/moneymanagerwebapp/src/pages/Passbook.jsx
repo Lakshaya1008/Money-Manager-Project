@@ -87,7 +87,7 @@ const Passbook = () => {
         () => (data ? passbookRows(data.entries.filter((t) => !hidden.has(String(t.id))), data.accounts) : []),
         [data, hidden]);
     // One key for one typed line: sending it twice saves it once.
-    const request = useMemo(() => ({line, key: crypto.randomUUID()}), [line]);
+    const request = useMemo(() => ({line, picks, key: crypto.randomUUID()}), [line, picks]);
 
     const parsed = line.trim() ? parseLine(line) : null;
     const draft = parsed && !parsed.error && picks.kind ? {...parsed, type: picks.kind} : parsed;

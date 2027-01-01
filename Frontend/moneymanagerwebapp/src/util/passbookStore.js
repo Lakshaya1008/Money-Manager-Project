@@ -18,13 +18,16 @@ export const keep = (data, by) => {
 };
 
 // Every entry, however many and however old, and the accounts they moved money in.
-export async function readEntries() {
+export async function readEntries(again = true) {
     const [entries, {data: accounts}] = await Promise.all([
         allEntries((filter) => axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, filter)),
         axiosConfig.get(API_ENDPOINTS.ACCOUNTS),
     ]);
     // checked as read: a difference means an entry is missing or counted twice
-    return {entries, accounts, unbalanced: unbalanced(entries, accounts).map((a) => a.name)};
+    const off = unbalanced(entries, accounts);
+    // a save from another device between the two reads looks the same, so read once more before saying so
+    if (off.length && again) return readEntries(false);
+    return {entries, accounts, unbalanced: off.map((a) => a.name)};
 }
 
 export async function readPassbook() {

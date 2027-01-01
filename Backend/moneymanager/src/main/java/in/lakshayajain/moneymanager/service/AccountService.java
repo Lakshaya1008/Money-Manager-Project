@@ -29,8 +29,8 @@ public class AccountService {
     }
 
     public AccountEntity defaultFor(ProfileEntity me) {
-        return accounts.findByProfileIdAndIsDefaultTrue(me.getId())
-                .orElseThrow(() -> new IllegalStateException("Profile " + me.getId() + " has no default account"));
+        // missing only for an account activated by the old server after the upgrade had run
+        return accounts.findByProfileIdAndIsDefaultTrue(me.getId()).orElseGet(() -> accounts.save(cash(me)));
     }
 
     /** Holds both rows until the transfer is saved. */
@@ -41,9 +41,12 @@ public class AccountService {
     /** Every account makes sense only with cash to start from. */
     public void createFirst(ProfileEntity profile) {
         if (!accounts.existsByProfileId(profile.getId())) {
-            accounts.save(AccountEntity.builder().profile(profile).name("Cash").type(AccountType.CASH)
-                    .isDefault(true).build());
+            accounts.save(cash(profile));
         }
+    }
+
+    private static AccountEntity cash(ProfileEntity profile) {
+        return AccountEntity.builder().profile(profile).name("Cash").type(AccountType.CASH).isDefault(true).build();
     }
 
     @Transactional(readOnly = true)

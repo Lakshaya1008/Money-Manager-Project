@@ -2,8 +2,10 @@ package in.lakshayajain.moneymanager.repository;
 
 import in.lakshayajain.moneymanager.entity.TransactionEntity;
 import in.lakshayajain.moneymanager.entity.TransactionType;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDateTime;
@@ -14,6 +16,8 @@ import java.util.UUID;
 
 public interface TransactionRepository extends JpaRepository<TransactionEntity, Long> {
 
+    /** For a change: holds the entry, so that two changes at once happen one after the other. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<TransactionEntity> findByIdAndProfileId(Long id, Long profileId);
 
     Optional<TransactionEntity> findByProfileIdAndRequestKey(Long profileId, UUID requestKey);
