@@ -5,10 +5,11 @@ import {parseLine, passbookRows} from "../util/passbook.js";
 import {useSignedIn} from "../hooks/useSignedIn.js";
 
 const START = [
-    {id: 1, type: "income", name: "Salary", categoryName: "Salary", amount: 44000, date: "2026-03-01"},
-    {id: 2, type: "expense", name: "Electricity bill", categoryName: "Bills", amount: 1840, date: "2026-03-10"},
-    {id: 3, type: "expense", name: "Swiggy", categoryName: "Food", amount: 250, date: "2026-03-12"},
+    {id: 1, type: "income", name: "Salary", categoryName: "Salary", amount: 44000, date: "2026-03-01", accountId: 1},
+    {id: 2, type: "expense", name: "Electricity bill", categoryName: "Bills", amount: 1840, date: "2026-03-10", accountId: 1},
+    {id: 3, type: "expense", name: "Swiggy", categoryName: "Food", amount: 250, date: "2026-03-12", accountId: 1},
 ];
+const ACCOUNTS = [{id: 1, openingBalance: 0}];
 
 // The visitor tries the real entry line. Nothing is saved or sent.
 const HeroSection = () => {
@@ -16,7 +17,7 @@ const HeroSection = () => {
     const [entries, setEntries] = useState(START);
     const [error, setError] = useState("");
     const signedIn = useSignedIn();
-    const rows = passbookRows(entries.filter((e) => e.type === "income"), entries.filter((e) => e.type === "expense"));
+    const rows = passbookRows(entries, ACCOUNTS);
 
     const add = (e) => {
         e.preventDefault();
@@ -24,7 +25,7 @@ const HeroSection = () => {
         if (draft.error) return setError(draft.error);
         setError("");
         setLine("");
-        setEntries((list) => [...list, {...draft, id: list.length + 1, date: `2026-03-${draft.daysAgo ? 13 : 14}`}]);
+        setEntries((list) => [...list, {...draft, accountId: 1, id: list.length + 1, date: `2026-03-${draft.daysAgo ? 13 : 14}`}]);
     };
 
     return (

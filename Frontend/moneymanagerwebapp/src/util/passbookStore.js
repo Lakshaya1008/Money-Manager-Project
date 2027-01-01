@@ -1,6 +1,6 @@
 import axiosConfig from "./axiosConfig.jsx";
 import {API_ENDPOINTS} from "./apiEndpoints.js";
-import {allEntries} from "./passbook.js";
+import {allEntries, unbalanced} from "./passbook.js";
 
 // The passbook as last read, kept while the app is open, so its entries are on the page before the page turns to it.
 let kept = null; // {by, data}
@@ -17,17 +17,23 @@ export const keep = (data, by) => {
     kept = {by, data};
 };
 
-// Every entry of one type, however many and however old.
-export const readEntries = (type) => allEntries((filter) => axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, filter), type);
+// Every entry, however many and however old, and the accounts they moved money in.
+export async function readEntries() {
+    const [entries, {data: accounts}] = await Promise.all([
+        allEntries((filter) => axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, filter)),
+        axiosConfig.get(API_ENDPOINTS.ACCOUNTS),
+    ]);
+    // checked as read: a difference means an entry is missing or counted twice
+    return {entries, accounts, unbalanced: unbalanced(entries, accounts).map((a) => a.name)};
+}
 
 export async function readPassbook() {
-    const [incomes, expenses, incomeCats, expenseCats] = await Promise.all([
-        readEntries("income"),
-        readEntries("expense"),
+    const [book, incomeCats, expenseCats] = await Promise.all([
+        readEntries(),
         axiosConfig.get(API_ENDPOINTS.GET_CATEGORY_BY_TYPE("INCOME")),
         axiosConfig.get(API_ENDPOINTS.GET_CATEGORY_BY_TYPE("EXPENSE")),
     ]);
-    return {incomes, expenses, categories: {income: incomeCats.data, expense: expenseCats.data}};
+    return {...book, categories: {income: incomeCats.data, expense: expenseCats.data}};
 }
 
 // Reads before the passbook is opened, for a first turn to it from another page.

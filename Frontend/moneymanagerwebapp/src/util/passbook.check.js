@@ -1,7 +1,7 @@
 // Run: node src/util/passbook.check.js
 import assert from "node:assert/strict";
 import { NEW_OTHER, accountNumber, allEntries, chooseHead, columnsFit, guessCategory, moneyColumns, monthTotals,
-    parseLine, passbookRows, sameEntry, shiftMonth, spendingByHead, statementRows } from "./passbook.js";
+    openingOf, parseLine, passbookRows, sameEntry, shiftMonth, spendingByHead, statementRows, unbalanced } from "./passbook.js";
 import { deletesSettled, hiddenKeys, hide, sendDelete, unhide, watchHidden } from "./deletes.js";
 
 assert.deepEqual(parseLine("250 swiggy"), { type: "expense", amount: 250, name: "Swiggy", daysAgo: 0 });
@@ -15,11 +15,12 @@ assert.equal(guessCategory("Swiggy", cats, []), 1);
 assert.equal(guessCategory("Swiggy", cats, [{ name: "swiggy", categoryId: 2 }]), 2);
 assert.equal(guessCategory("Gift", cats, []), "");
 
-const rows = passbookRows(
-    [{ id: 1, amount: 0.3, date: "2025-01-01T00:00:00", createdAt: "a" }],
-    [{ id: 1, amount: 0.1, date: "2026-01-01T00:00:00", createdAt: "b" }],
-);
-assert.deepEqual(rows.map((r) => [r.key, r.balance]), [["expense-1", 0.2], ["income-1", 0.3]]);
+const cash = { id: 1, type: "CASH", openingBalance: 0, balance: 0.2 };
+const rows = passbookRows([
+    { id: 2, type: "expense", accountId: 1, amount: 0.1, date: "2026-01-01T00:00:00", createdAt: "b" },
+    { id: 1, type: "income", accountId: 1, amount: 0.3, date: "2025-01-01T00:00:00", createdAt: "a" },
+], [cash]);
+assert.deepEqual(rows.map((r) => [r.key, r.balance]), [["2", 0.2], ["1", 0.3]]);
 assert.deepEqual(monthTotals(rows, "2026-01"), { income: 0, expense: 0.1 });
 assert.equal(shiftMonth("2026-01", -1), "2025-12");
 assert.equal(shiftMonth("2025-12", 1), "2026-01");
@@ -81,7 +82,7 @@ assert.equal(chooseHead(undefined, "Gift", [], []), NEW_OTHER);
 const stored = ["0999-05-01", "1850-05-01", "1999-05-01", "2026-12-30", "2031-01-01"];
 const server = async ({ startDate = "2000-01-01", endDate = "2026-12-30", page }) =>
     ({ data: page ? [] : stored.filter((d) => d >= startDate && d <= endDate) });
-assert.deepEqual(await allEntries(server, "income"), stored);
+assert.deepEqual(await allEntries(server), stored);
 
 // category names that are also names of object properties
 assert.deepEqual(spendingByHead([{ categoryName: "constructor", amount: 0.1 }, { categoryName: "constructor", amount: 0.2 },
@@ -109,10 +110,26 @@ for (const line of ["500 emi cashback", "1200 advance refund", "800 loan receive
 assert.equal(shiftMonth("1000-01", -1), "0999-12");
 
 // Statements "All entries": each row keeps its true balance, however the list is narrowed or ordered
-const book = passbookRows(
-    [{ id: 1, name: "Pay", amount: 100, date: "2026-01-01T09:00:00" }],
-    [{ id: 1, name: "Tea", amount: 10, date: "2026-02-01T23:59:00" }, { id: 2, name: "Rent", amount: 50, date: "2031-03-01T00:00:00" }],
-);
+const book = passbookRows([
+    { id: 1, type: "income", accountId: 1, name: "Pay", amount: 100, date: "2026-01-01T09:00:00" },
+    { id: 2, type: "expense", accountId: 1, name: "Tea", amount: 10, date: "2026-02-01T23:59:00" },
+    { id: 3, type: "expense", accountId: 1, name: "Rent", amount: 50, date: "2031-03-01T00:00:00" },
+], [cash]);
+
+// accounts: a transfer moves money between them, a card is not money you have
+const accounts = [cash, { id: 2, type: "BANK", openingBalance: 1000, balance: 500 },
+    { id: 3, type: "CARD", openingBalance: 0, balance: -200 }];
+const moves = [
+    { id: 1, type: "transfer", accountId: 2, toAccountId: 1, amount: 500, date: "2026-01-01" },
+    { id: 2, type: "expense", accountId: 3, amount: 200, date: "2026-01-02" },
+];
+assert.deepEqual(passbookRows([...moves], accounts).map((r) => r.balance), [1000, 1000]);
+assert.deepEqual(passbookRows([...moves], accounts, 2).map((r) => [r.id, r.balance]), [[1, 500]]);
+assert.deepEqual(passbookRows([...moves], accounts, 3).map((r) => r.balance), [-200]);
+assert.equal(openingOf(accounts), 1000);
+assert.deepEqual(monthTotals(moves, "2026-01"), { income: 0, expense: 200 });
+assert.deepEqual(unbalanced(moves, [{ ...cash, balance: 500 }, accounts[1], accounts[2]]), []);
+assert.deepEqual(unbalanced(moves, [{ ...cash, balance: 0 }]).map((a) => a.id), [1]);
 const see = (options) => statementRows(book, options).map((r) => [r.name, r.balance]);
 assert.deepEqual(see({}), [["Rent", 40], ["Tea", 90], ["Pay", 100]]);
 assert.deepEqual(see({ sortOrder: "asc" }), [["Pay", 100], ["Tea", 90], ["Rent", 40]]);

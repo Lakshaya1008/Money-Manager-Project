@@ -1,7 +1,7 @@
 package in.lakshayajain.moneymanager.service;
 
-import in.lakshayajain.moneymanager.dto.ExpenseDTO;
-import in.lakshayajain.moneymanager.dto.IncomeDTO;
+import in.lakshayajain.moneymanager.dto.TransactionDTO;
+import in.lakshayajain.moneymanager.entity.TransactionType;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -25,8 +25,8 @@ class ExcelServiceTest {
 
     @Test
     void writeFullReportToExcel_listsIncomeAndExpensesOnOneSheetNewestFirst() throws Exception {
-        List<IncomeDTO> incomes = List.of(
-                IncomeDTO.builder()
+        List<TransactionDTO> incomes = List.of(
+                TransactionDTO.builder().type(TransactionType.INCOME)
                         .name("Salary")
                         .categoryId(1L)
                         .categoryName("Job")
@@ -34,8 +34,8 @@ class ExcelServiceTest {
                         .date(LocalDateTime.of(2026, 2, 1, 9, 0))
                         .build()
         );
-        List<ExpenseDTO> expenses = List.of(
-                ExpenseDTO.builder()
+        List<TransactionDTO> expenses = List.of(
+                TransactionDTO.builder().type(TransactionType.EXPENSE)
                         .name("Rent")
                         .categoryId(2L)
                         .categoryName("Housing")
@@ -45,7 +45,7 @@ class ExcelServiceTest {
         );
 
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        excelService.writeFullReportToExcel(output, incomes, expenses);
+        excelService.writeFullReportToExcel(output, java.util.stream.Stream.concat(incomes.stream(), expenses.stream()).toList());
 
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
             assertEquals(1, workbook.getNumberOfSheets());
@@ -66,7 +66,7 @@ class ExcelServiceTest {
     @Test
     void writeFullReportToExcel_writesOnlyTheStampAndHeaderWhenListsAreEmpty() throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        excelService.writeFullReportToExcel(output, List.of(), List.of());
+        excelService.writeFullReportToExcel(output, List.of());
 
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
             assertEquals(1, workbook.getNumberOfSheets());
@@ -77,7 +77,7 @@ class ExcelServiceTest {
     @Test
     void datesExcelCannotHoldAreWrittenAsText() throws Exception {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        excelService.writeExpensesToExcel(output, List.of(ExpenseDTO.builder().name("Old").categoryName("y")
+        excelService.writeExpensesToExcel(output, List.of(TransactionDTO.builder().type(TransactionType.EXPENSE).name("Old").categoryName("y")
                 .amount(new BigDecimal("1")).date(LocalDateTime.of(1899, 5, 5, 10, 0)).build()));
 
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
@@ -87,8 +87,8 @@ class ExcelServiceTest {
 
     @Test
     void amountsAreRupeesGroupedTheIndianWayAndTotalled() throws Exception {
-        List<ExpenseDTO> expenses = java.util.stream.Stream.of("500", "1250000", "12500000")
-                .map(amount -> ExpenseDTO.builder().name("x").categoryName("y").amount(new BigDecimal(amount))
+        List<TransactionDTO> expenses = java.util.stream.Stream.of("500", "1250000", "12500000")
+                .map(amount -> TransactionDTO.builder().type(TransactionType.EXPENSE).name("x").categoryName("y").amount(new BigDecimal(amount))
                         .date(LocalDateTime.of(2026, 2, 5, 8, 30)).build())
                 .toList();
 
@@ -115,7 +115,7 @@ class ExcelServiceTest {
         ByteArrayOutputStream expense = new ByteArrayOutputStream();
         excelService.writeExpensesToExcel(expense, List.of());
         ByteArrayOutputStream full = new ByteArrayOutputStream();
-        excelService.writeFullReportToExcel(full, List.of(), List.of());
+        excelService.writeFullReportToExcel(full, List.of());
 
         for (ByteArrayOutputStream file : List.of(income, expense, full)) {
             try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(file.toByteArray()))) {
@@ -131,15 +131,32 @@ class ExcelServiceTest {
     }
 
     @Test
+    void transfersAreListedAndLeftOutOfTheTotals() throws Exception {
+        LocalDateTime date = LocalDateTime.of(2026, 2, 5, 8, 30);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        excelService.writeFullReportToExcel(output, List.of(
+                TransactionDTO.builder().type(TransactionType.TRANSFER).name("ATM").amount(new BigDecimal("500")).date(date).build(),
+                TransactionDTO.builder().type(TransactionType.EXPENSE).name("Tea").amount(new BigDecimal("10")).date(date).build()));
+
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
+            Sheet sheet = workbook.getSheet("All Transactions");
+            assertEquals("Transfer", sheet.getRow(2).getCell(1).getStringCellValue());
+            assertEquals("", sheet.getRow(2).getCell(3).getStringCellValue());
+            assertEquals(0.0, sheet.getRow(5).getCell(4).getNumericCellValue()); // all income
+            assertEquals(10.0, sheet.getRow(6).getCell(4).getNumericCellValue()); // all expense
+        }
+    }
+
+    @Test
     void totalsAreRoundedAndTheirLabelsFit() throws Exception {
         LocalDateTime date = LocalDateTime.of(2026, 2, 5, 8, 30);
-        List<IncomeDTO> incomes = List.of(IncomeDTO.builder().name("a").amount(new BigDecimal("0.30")).date(date).build());
-        List<ExpenseDTO> expenses = java.util.stream.Stream.of("0.10", "0.20")
-                .map(amount -> ExpenseDTO.builder().name("b").amount(new BigDecimal(amount)).date(date).build())
+        List<TransactionDTO> incomes = List.of(TransactionDTO.builder().type(TransactionType.INCOME).name("a").amount(new BigDecimal("0.30")).date(date).build());
+        List<TransactionDTO> expenses = java.util.stream.Stream.of("0.10", "0.20")
+                .map(amount -> TransactionDTO.builder().type(TransactionType.EXPENSE).name("b").amount(new BigDecimal(amount)).date(date).build())
                 .toList();
 
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        excelService.writeFullReportToExcel(output, incomes, expenses);
+        excelService.writeFullReportToExcel(output, java.util.stream.Stream.concat(incomes.stream(), expenses.stream()).toList());
 
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
             Sheet sheet = workbook.getSheet("All Transactions");

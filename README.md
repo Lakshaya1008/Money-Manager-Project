@@ -149,9 +149,9 @@ Money Manager is a personal income and expense tracker. You sign up, activate th
                      ▼
 ┌─────────────────────────────────────────┐
 │           PostgreSQL Database           │
-│  profile, tbl_categories, tbl_incomes,  │
-│  tbl_expenses, email_jobs, shedlock,    │
-│  rate_limit                             │
+│  profile, tbl_categories, accounts,     │
+│  transactions, account_entries, ...     │
+│  email_jobs, shedlock, rate_limit       │
 └─────────────────────────────────────────┘
 ```
 
@@ -331,9 +331,9 @@ The rest (token lifetime, separate sender addresses, unsubscribe webhook, Turnst
 | `GET`, `POST` | `/categories` | List or add categories |
 | `GET` | `/categories/{type}` | `INCOME` or `EXPENSE` categories |
 | `PUT`, `DELETE` | `/categories/{id}` | Edit or delete a category |
-| `GET`, `POST` | `/incomes`, `/expenses` | This month's entries, or add one |
-| `PUT`, `DELETE` | `/incomes/{id}`, `/expenses/{id}` | Edit or delete an entry |
-| `GET` | `/dashboard` | Totals, recent entries and spending by category |
+| `GET` | `/accounts` | Your accounts and their balances |
+| `POST` | `/transactions` | Add income, an expense or a transfer; a `requestKey` sent twice saves once |
+| `PUT`, `DELETE` | `/transactions/{id}` | Edit or delete an entry |
 | `POST` | `/filter` | Search entries, in pages |
 | `GET` | `/excel/download/income`, `/excel/download/expense` | This month's entries as `.xlsx` |
 | `GET` | `/excel/download/full`, `/excel/download/filtered` | Report for chosen dates and search |

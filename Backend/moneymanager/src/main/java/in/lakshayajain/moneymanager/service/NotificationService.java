@@ -2,11 +2,11 @@ package in.lakshayajain.moneymanager.service;
 
 import in.lakshayajain.moneymanager.util.EmailLayout;
 import in.lakshayajain.moneymanager.config.TimeConfig;
-import in.lakshayajain.moneymanager.dto.ExpenseDTO;
-import in.lakshayajain.moneymanager.dto.IncomeDTO;
+import in.lakshayajain.moneymanager.dto.AccountDTO;
+import in.lakshayajain.moneymanager.dto.TransactionDTO;
+import in.lakshayajain.moneymanager.entity.AccountType;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
-import in.lakshayajain.moneymanager.repository.ExpenseRepository;
-import in.lakshayajain.moneymanager.repository.IncomeRepository;
+import in.lakshayajain.moneymanager.entity.TransactionType;
 import in.lakshayajain.moneymanager.repository.ProfileRepository;
 import in.lakshayajain.moneymanager.util.DateRange;
 import in.lakshayajain.moneymanager.util.UnsubscribeTokens;
@@ -34,7 +34,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -56,10 +55,8 @@ public class NotificationService {
     private final JdbcTemplate jdbc;
     private final ProfileRepository profileRepository;
     private final EmailService emailService;
-    private final ExpenseService expenseService;
-    private final IncomeService incomeService;
-    private final ExpenseRepository expenseRepository;
-    private final IncomeRepository incomeRepository;
+    private final TransactionService transactionService;
+    private final AccountService accountService;
     private final ExcelService excelService;
     private final UnsubscribeTokens unsubscribeTokens;
     private final Clock clock;
@@ -129,7 +126,7 @@ public class NotificationService {
         // Reports: read each day's entries for everyone at once, not once per user.
         Map<LocalDate, List<Long>> reportIds = jobs.stream().filter(j -> j.kind().equals(REPORT))
                 .collect(Collectors.groupingBy(Job::date, Collectors.mapping(Job::profileId, Collectors.toList())));
-        Map<LocalDate, Entries> loaded = new HashMap<>();
+        Map<LocalDate, Map<Long, List<TransactionDTO>>> loaded = new HashMap<>();
         reportIds.forEach((date, ids) -> {
             try {
                 loaded.put(date, load(ids, date));
@@ -153,16 +150,16 @@ public class NotificationService {
                 if (job.kind().equals(REMINDER)) {
                     sendReminder(profile);
                 } else {
-                    Entries entries = loaded.containsKey(job.date())
+                    Map<Long, List<TransactionDTO>> byProfile = loaded.containsKey(job.date())
                             ? loaded.get(job.date())
                             : load(List.of(profile.getId()), job.date());
-                    List<IncomeDTO> in = entries.incomes().getOrDefault(profile.getId(), List.of());
-                    List<ExpenseDTO> out = entries.expenses().getOrDefault(profile.getId(), List.of());
-                    if (in.isEmpty() && out.isEmpty()) {
+                    List<TransactionDTO> entries = byProfile.getOrDefault(profile.getId(), List.of());
+                    // a day with only transfers had no money come in or go out
+                    if (entries.stream().allMatch(t -> t.type() == TransactionType.TRANSFER)) {
                         finish(job, "SKIPPED");
                         continue;
                     }
-                    sendReport(profile, job.date(), in, out);
+                    sendReport(profile, job.date(), entries);
                 }
                 finish(job, "SENT");
             } catch (Exception e) {
@@ -175,12 +172,16 @@ public class NotificationService {
         return kind.equals(REMINDER) ? profile.isRemindersEnabled() : profile.isReportsEnabled();
     }
 
-    private Entries load(List<Long> profileIds, LocalDate date) {
-        return new Entries(incomeService.getIncomesByProfile(profileIds, DateRange.day(date)),
-                expenseService.getExpensesByProfile(profileIds, DateRange.day(date)));
+    private Map<Long, List<TransactionDTO>> load(List<Long> profileIds, LocalDate date) {
+        return transactionService.byProfiles(profileIds, DateRange.day(date));
     }
 
-    private record Entries(Map<Long, List<IncomeDTO>> incomes, Map<Long, List<ExpenseDTO>> expenses) {
+    private static List<TransactionDTO> ofType(List<TransactionDTO> entries, TransactionType type) {
+        return entries.stream().filter(t -> t.type() == type).toList();
+    }
+
+    private static BigDecimal total(List<TransactionDTO> entries) {
+        return entries.stream().map(TransactionDTO::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /**
@@ -216,11 +217,12 @@ public class NotificationService {
                         footer(profile)));
     }
 
-    private void sendReport(ProfileEntity profile, LocalDate date, List<IncomeDTO> incomes,
-                            List<ExpenseDTO> expenses) throws IOException {
+    private void sendReport(ProfileEntity profile, LocalDate date, List<TransactionDTO> entries) throws IOException {
         String label = date.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH));
-        BigDecimal in = incomes.stream().map(IncomeDTO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal out = expenses.stream().map(ExpenseDTO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<TransactionDTO> incomes = ofType(entries, TransactionType.INCOME);
+        List<TransactionDTO> expenses = ofType(entries, TransactionType.EXPENSE);
+        BigDecimal in = total(incomes);
+        BigDecimal out = total(expenses);
 
         StringBuilder content = new StringBuilder(
                 "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
@@ -231,11 +233,12 @@ public class NotificationService {
         content.append("</table>");
 
         DateRange monthToDate = new DateRange(date.withDayOfMonth(1).atStartOfDay(), DateRange.day(date).end());
-        BigDecimal spentThisMonth = expenseService.getExpensesByProfile(List.of(profile.getId()), monthToDate)
-                .getOrDefault(profile.getId(), List.of()).stream()
-                .map(ExpenseDTO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal balance = Objects.requireNonNullElse(incomeRepository.findTotalIncomeByProfileId(profile.getId()), BigDecimal.ZERO)
-                .subtract(Objects.requireNonNullElse(expenseRepository.findTotalExpenseByProfileId(profile.getId()), BigDecimal.ZERO));
+        BigDecimal spentThisMonth = total(ofType(transactionService.byProfiles(List.of(profile.getId()), monthToDate)
+                .getOrDefault(profile.getId(), List.of()), TransactionType.EXPENSE));
+        // what is owned: a card's balance is money owed, not money you have
+        BigDecimal balance = accountService.list(profile.getId()).stream()
+                .filter(a -> a.type() != AccountType.CARD)
+                .map(AccountDTO::balance).reduce(BigDecimal.ZERO, BigDecimal::add);
         content.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:0 0 8px\">");
         // Named, because the report for the last day of a month arrives in the next one.
         String month = date.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
@@ -243,14 +246,14 @@ public class NotificationService {
         summary(content, "Balance now", balance, EmailLayout.BLUE);
         content.append("</table>");
         table(content, "Income", incomes.stream()
-                .map(i -> new Row(i.getName(), i.getCategoryName(), i.getAmount())).toList());
+                .map(i -> new Row(i.name(), i.categoryName(), i.amount())).toList());
         table(content, "Expenses", expenses.stream()
-                .map(e -> new Row(e.getName(), e.getCategoryName(), e.getAmount())).toList());
+                .map(e -> new Row(e.name(), e.categoryName(), e.amount())).toList());
         content.append(EmailLayout.paragraph("The attached Excel file has every entry on one sheet."))
                 .append(EmailLayout.button("Open Money Manager", frontendUrl));
 
         ByteArrayOutputStream file = new ByteArrayOutputStream();
-        excelService.writeFullReportToExcel(file, incomes, expenses);
+        excelService.writeFullReportToExcel(file, entries);
         emailService.sendEmailWithAttachment(EmailKind.REMINDERS, profile.getEmail(), "Daily Report — " + label,
                 EmailLayout.page(frontendUrl, profile.getFullName(), "Your day, " + label, content.toString(), footer(profile)),
                 file.toByteArray(), "daily_report_" + date + ".xlsx");

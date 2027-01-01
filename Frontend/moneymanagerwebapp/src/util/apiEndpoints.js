@@ -24,20 +24,10 @@ export const API_ENDPOINTS = {
     UPDATE_CATEGORY:      (id) => `${BASE_URL}/categories/${id}`,
     DELETE_CATEGORY:      (id) => `${BASE_URL}/categories/${id}`,
 
-    // ─── Income ─────────────────────────────────────────────────────
-    GET_ALL_INCOME:  `${BASE_URL}/incomes`,
-    ADD_INCOME:      `${BASE_URL}/incomes`,
-    UPDATE_INCOME:   (id) => `${BASE_URL}/incomes/${id}`,   // NEW
-    DELETE_INCOME:   (id) => `${BASE_URL}/incomes/${id}`,
-
-    // ─── Expense ────────────────────────────────────────────────────
-    GET_ALL_EXPENSE: `${BASE_URL}/expenses`,
-    ADD_EXPENSE:     `${BASE_URL}/expenses`,
-    UPDATE_EXPENSE:  (id) => `${BASE_URL}/expenses/${id}`,  // NEW
-    DELETE_EXPENSE:  (id) => `${BASE_URL}/expenses/${id}`,
-
-    // ─── Dashboard ──────────────────────────────────────────────────
-    DASHBOARD_DATA: `${BASE_URL}/dashboard`,
+    // ─── Entries and accounts ───────────────────────────────────────
+    TRANSACTIONS: `${BASE_URL}/transactions`,
+    TRANSACTION:  (id) => `${BASE_URL}/transactions/${id}`,
+    ACCOUNTS:     `${BASE_URL}/accounts`,
 
     // ─── Filter ─────────────────────────────────────────────────────
     APPLY_FILTERS: `${BASE_URL}/filter`,

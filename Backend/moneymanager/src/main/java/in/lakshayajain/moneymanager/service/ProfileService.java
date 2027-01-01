@@ -54,6 +54,7 @@ public class ProfileService {
     private final CategoryRepository categoryRepository;
     private final UnsubscribeTokens unsubscribeTokens;
     private final RefreshTokens refreshTokens;
+    private final AccountService accountService;
 
     /** What a signed-in browser is given: the answer body, and the token for its cookie. */
     public record Session(Map<String, Object> body, String refreshToken) {
@@ -430,6 +431,7 @@ public class ProfileService {
     }
 
     private void createDefaultCategories(ProfileEntity profile) {
+        accountService.createFirst(profile);
         if (!categoryRepository.findByProfileId(profile.getId()).isEmpty()) {
             return;
         }

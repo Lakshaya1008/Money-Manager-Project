@@ -46,7 +46,7 @@ This service handles accounts, categories, income and expense entries, search, E
 | Feature | Description |
 |---------|-------------|
 | 🔐 **Accounts** | JWT sign-in, activation by email, password reset, sign-out of other devices on password change |
-| 💵 **Income and expenses** | Add, edit and delete entries |
+| 💵 **Entries and accounts** | Income, expenses and transfers between your accounts, in one ledger; add, edit and delete |
 | 📁 **Categories** | Per-user `INCOME` and `EXPENSE` categories with icons; defaults are created on activation |
 | 🔍 **Search** | By date range and name, sorted by date, amount or name, in pages |
 | 📥 **Excel** | This month's income or expenses, a filtered list, or a full report with totals |
@@ -105,8 +105,8 @@ This service handles accounts, categories, income and expense entries, search, E
 ┌──────────────────────────────────────────────┐
 │ Filters: CORS, body size limit, JWT          │
 ├──────────────────────────────────────────────┤
-│ Controllers: profile, categories, incomes,   │
-│ expenses, dashboard, filter, excel, email,   │
+│ Controllers: profile, categories, accounts,  │
+│ transactions, filter, excel, email,          │
 │ health, Brevo webhook                        │
 ├──────────────────────────────────────────────┤
 │ Services: business rules, Excel, email,      │
@@ -117,8 +117,8 @@ This service handles accounts, categories, income and expense entries, search, E
                        ▼
 ┌──────────────────────────────────────────────┐
 │ PostgreSQL: profile, tbl_categories,         │
-│ tbl_incomes, tbl_expenses, email_jobs,       │
-│ shedlock, rate_limit                         │
+│ accounts, transactions, account_entries,     │
+│ email_jobs, shedlock, rate_limit             │
 └──────────────────────────────────────────────┘
 ```
 
@@ -284,19 +284,12 @@ When `TURNSTILE_SECRET_KEY` is set, `/register`, `/forgot-password` and `/resend
 | `POST` | `/categories` | Create a category |
 | `PUT` | `/categories/{id}` | Update a category |
 | `DELETE` | `/categories/{id}` | Delete a category that has no entries |
-| **Income** |||
-| `GET` | `/incomes` | This month's incomes |
-| `POST` | `/incomes` | Add income |
-| `PUT` | `/incomes/{id}` | Edit income |
-| `DELETE` | `/incomes/{id}` | Delete income |
-| **Expenses** |||
-| `GET` | `/expenses` | This month's expenses |
-| `POST` | `/expenses` | Add expense |
-| `PUT` | `/expenses/{id}` | Edit expense |
-| `DELETE` | `/expenses/{id}` | Delete expense |
-| **Dashboard and search** |||
-| `GET` | `/dashboard` | Totals, recent entries and spending by category |
-| `POST` | `/filter` | Search one type; `page` from 0, `size` up to 500 (default 100) |
+| **Entries and accounts** |||
+| `GET` | `/accounts` | Your accounts and their balances |
+| `POST` | `/transactions` | Add `income`, `expense` or `transfer` (with `toAccountId`); a `requestKey` sent twice saves once |
+| `PUT` | `/transactions/{id}` | Change only what is sent |
+| `DELETE` | `/transactions/{id}` | Delete an entry |
+| `POST` | `/filter` | Search by `type` (or all) and `accountId`; `page` from 0, `size` up to 500 (default 100) |
 | **Excel** |||
 | `GET` | `/excel/download/income` | This month's income |
 | `GET` | `/excel/download/expense` | This month's expenses |
@@ -353,13 +346,14 @@ curl -X POST https://your-api.render.com/api/v1.0/login \
 </details>
 
 <details>
-<summary>💵 Add Income</summary>
+<summary>💵 Add an entry</summary>
 
 ```bash
-curl -X POST https://your-api.render.com/api/v1.0/incomes \
+curl -X POST https://your-api.render.com/api/v1.0/transactions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer YOUR_JWT_TOKEN" \
   -d '{
+    "type": "income",
     "name": "Monthly Salary",
     "amount": 5000.00,
     "categoryId": 1,
@@ -504,7 +498,7 @@ moneymanager/
 | 👤 Data isolation | Data is read and changed only for the signed-in user |
 | 📧 Account privacy | Sign-up, sign-in, forgot password and resend do not reveal whether an email is registered |
 | ⏱️ Attempt limits | Sign-in, password change, activation, the forms that send email and report emails |
-| 📦 Size limits | 64 KB request bodies; 10,000 incomes, 10,000 expenses and 200 categories per user |
+| 📦 Size limits | 64 KB request bodies; 10,000 entries of each type and 200 categories per user |
 
 ### Recommendations
 

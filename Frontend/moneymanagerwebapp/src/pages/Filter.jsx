@@ -34,7 +34,7 @@ const Filter = () => {
     const [sortField, setSortField] = useState("date");
     const [sortOrder, setSortOrder] = useState("desc");
     const [transactions, setTransactions] = useState([]);
-    const [book, setBook] = useState(null); // {incomes, expenses}, read for "All entries"
+    const [book, setBook] = useState(null); // {entries, accounts}, read for "All entries"
     const hidden = useSyncExternalStore(watchHidden, hiddenKeys); // entries deleted or about to be
     const [loading, setLoading] = useState(false);
     const [saved, setSaved] = useState({}); // which download button -> what it says
@@ -51,8 +51,7 @@ const Filter = () => {
         }
         setLoading(true);
         try {
-            const [incomes, expenses] = await Promise.all([readEntries("income"), readEntries("expense")]);
-            setBook({incomes, expenses});
+            setBook(await readEntries());
             setTransactions([]);
             setHasMore(false);
             setApplied(filters);
@@ -157,10 +156,10 @@ const Filter = () => {
     const showAll = applied.type === "all";
     // Deleted entries are taken out before adding up, so each balance matches the passbook.
     const entries = useMemo(() => {
-        if (!showAll) return transactions.filter((t) => !hidden.has(`${applied.type}-${t.id}`));
+        const here = (t) => !hidden.has(String(t.id));
+        if (!showAll) return transactions.filter(here);
         if (!book) return [];
-        const here = (kind) => (e) => !hidden.has(`${kind}-${e.id}`);
-        return statementRows(passbookRows(book.incomes.filter(here("income")), book.expenses.filter(here("expense"))), applied);
+        return statementRows(passbookRows(book.entries.filter(here), book.accounts), applied);
     }, [showAll, transactions, book, hidden, applied]);
     const total = sum(entries);
     const signed = (amount) => `${applied.type === "income" ? "+" : "-"}₹${formatMoney(amount)}`;

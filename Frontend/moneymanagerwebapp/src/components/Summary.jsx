@@ -18,7 +18,7 @@ const Panel = ({title, empty, children}) => (
 const split = (rows) => [rows.filter((r) => r.type === "income"), rows.filter((r) => r.type === "expense")];
 
 // rows: the passbook entries, newest first. Totals come from them, so they always match the list.
-export const Totals = ({rows}) => {
+export const Totals = ({rows, balance}) => {
     const thisMonth = todayInputValue().slice(0, 7);
     const [month, setMonth] = useState(thisMonth);
     // entries dated ahead can still be reached
@@ -30,7 +30,7 @@ export const Totals = ({rows}) => {
         <div className="panel tabular-nums">
             <div className="px-4 py-3 bg-purple-600 text-white">
                 <p className="text-[13px]">Balance, all time</p>
-                <p className="dot text-3xl break-words">₹{formatMoney(rows[0]?.balance ?? 0)}</p>
+                <p className="dot text-3xl break-words">₹{formatMoney(balance)}</p>
             </div>
             <div className="flex items-center justify-between px-1.5 border-b border-[#C9D8E6]">
                 <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} disabled={month <= first}
