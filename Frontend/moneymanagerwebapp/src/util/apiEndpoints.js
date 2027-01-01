@@ -4,6 +4,7 @@ export const API_ENDPOINTS = {
     // ─── Auth (public) ──────────────────────────────────────────────
     REGISTER:           `${BASE_URL}/register`,
     LOGIN:              `${BASE_URL}/login`,
+    LOGOUT:             `${BASE_URL}/logout`,
     ACTIVATE:           `${BASE_URL}/activate`,
     FORGOT_PASSWORD:    `${BASE_URL}/forgot-password`,
     RESET_PASSWORD:     `${BASE_URL}/reset-password`,
@@ -23,20 +24,18 @@ export const API_ENDPOINTS = {
     UPDATE_CATEGORY:      (id) => `${BASE_URL}/categories/${id}`,
     DELETE_CATEGORY:      (id) => `${BASE_URL}/categories/${id}`,
 
-    // ─── Income ─────────────────────────────────────────────────────
-    GET_ALL_INCOME:  `${BASE_URL}/incomes`,
-    ADD_INCOME:      `${BASE_URL}/incomes`,
-    UPDATE_INCOME:   (id) => `${BASE_URL}/incomes/${id}`,   // NEW
-    DELETE_INCOME:   (id) => `${BASE_URL}/incomes/${id}`,
+    // ─── Entries and accounts ───────────────────────────────────────
+    TRANSACTIONS: `${BASE_URL}/transactions`,
+    TRANSACTION:  (id) => `${BASE_URL}/transactions/${id}`,
+    ACCOUNTS:     `${BASE_URL}/accounts`,
+    ACCOUNT:         (id) => `${BASE_URL}/accounts/${id}`,
+    ACCOUNT_DEFAULT: (id) => `${BASE_URL}/accounts/${id}/default`,
+    PAYMENT_METHODS: (accountId) => `${BASE_URL}/accounts/${accountId}/payment-methods`,
+    PAYMENT_METHOD:  (id) => `${BASE_URL}/payment-methods/${id}`,
 
-    // ─── Expense ────────────────────────────────────────────────────
-    GET_ALL_EXPENSE: `${BASE_URL}/expenses`,
-    ADD_EXPENSE:     `${BASE_URL}/expenses`,
-    UPDATE_EXPENSE:  (id) => `${BASE_URL}/expenses/${id}`,  // NEW
-    DELETE_EXPENSE:  (id) => `${BASE_URL}/expenses/${id}`,
-
-    // ─── Dashboard ──────────────────────────────────────────────────
-    DASHBOARD_DATA: `${BASE_URL}/dashboard`,
+    // ─── Standing instructions ──────────────────────────────────────
+    RECURRING:     `${BASE_URL}/recurring`,
+    RECURRING_ONE: (id) => `${BASE_URL}/recurring/${id}`,
 
     // ─── Filter ─────────────────────────────────────────────────────
     APPLY_FILTERS: `${BASE_URL}/filter`,

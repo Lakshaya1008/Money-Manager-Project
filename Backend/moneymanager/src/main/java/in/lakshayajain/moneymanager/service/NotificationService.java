@@ -2,11 +2,11 @@ package in.lakshayajain.moneymanager.service;
 
 import in.lakshayajain.moneymanager.util.EmailLayout;
 import in.lakshayajain.moneymanager.config.TimeConfig;
-import in.lakshayajain.moneymanager.dto.ExpenseDTO;
-import in.lakshayajain.moneymanager.dto.IncomeDTO;
+import in.lakshayajain.moneymanager.dto.AccountDTO;
+import in.lakshayajain.moneymanager.dto.TransactionDTO;
+import in.lakshayajain.moneymanager.entity.AccountType;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
-import in.lakshayajain.moneymanager.repository.ExpenseRepository;
-import in.lakshayajain.moneymanager.repository.IncomeRepository;
+import in.lakshayajain.moneymanager.entity.TransactionType;
 import in.lakshayajain.moneymanager.repository.ProfileRepository;
 import in.lakshayajain.moneymanager.util.DateRange;
 import in.lakshayajain.moneymanager.util.UnsubscribeTokens;
@@ -34,7 +34,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -49,18 +48,20 @@ public class NotificationService {
 
     private static final String REMINDER = "REMINDER";
     private static final String REPORT = "REPORT";
+    private static final String BILL = "BILL";
     private static final int MAX_ATTEMPTS = 5;
     private static final int REPORT_HOUR = 6;
+    private static final int BILL_HOUR = 9;
+    private static final int BILL_NOTICE_DAYS = 3;
     private static final int REMINDER_HOUR = 22;
 
     private final JdbcTemplate jdbc;
     private final ProfileRepository profileRepository;
     private final EmailService emailService;
-    private final ExpenseService expenseService;
-    private final IncomeService incomeService;
-    private final ExpenseRepository expenseRepository;
-    private final IncomeRepository incomeRepository;
+    private final TransactionService transactionService;
+    private final AccountService accountService;
     private final ExcelService excelService;
+    private final RecurringService recurringService;
     private final UnsubscribeTokens unsubscribeTokens;
     private final Clock clock;
 
@@ -86,6 +87,21 @@ public class NotificationService {
         queue(REPORT, LocalDate.now(clock).minusDays(1));
     }
 
+    /** At most one email a day for each person, about the bills coming up that they have not been told of. */
+    @Scheduled(cron = "0 0 9 * * *", zone = TimeConfig.ZONE)
+    @SchedulerLock(name = "queueBills")
+    public void queueBills() {
+        queue(BILL, LocalDate.now(clock), recurringService.billsComingUp(0, BILL_NOTICE_DAYS).stream()
+                .map(RecurringService.Bill::profileId).distinct().toList());
+    }
+
+    private void queue(String kind, LocalDate date, List<Long> profileIds) {
+        profileIds.forEach(id -> jdbc.update("""
+                INSERT INTO email_jobs (profile_id, kind, report_date, next_attempt_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT (profile_id, kind, report_date) DO NOTHING""",
+                id, kind, Date.valueOf(date), LocalDateTime.now(clock)));
+    }
+
     @EventListener(ApplicationReadyEvent.class)
     public void queueWhatWasMissed() {
         if (!schedulingEnabled) {
@@ -95,6 +111,9 @@ public class NotificationService {
         if (hour >= REPORT_HOUR) {
             queue(REPORT, LocalDate.now(clock).minusDays(1));
         }
+        if (hour >= BILL_HOUR) {
+            queueBills();
+        }
         if (hour >= REMINDER_HOUR) {
             queue(REMINDER, LocalDate.now(clock));
         }
@@ -103,9 +122,10 @@ public class NotificationService {
     private void queue(String kind, LocalDate date) {
         int added = jdbc.update("""
                 INSERT INTO email_jobs (profile_id, kind, report_date, next_attempt_at)
-                SELECT id, ?, ?, ? FROM profile WHERE is_active AND emails_enabled
+                SELECT id, ?, ?, ? FROM profile WHERE is_active
+                  AND CASE WHEN ? THEN emails_enabled ELSE reports_enabled END
                 ON CONFLICT (profile_id, kind, report_date) DO NOTHING""",
-                kind, Date.valueOf(date), LocalDateTime.now(clock));
+                kind, Date.valueOf(date), LocalDateTime.now(clock), kind.equals(REMINDER));
         log.info("Queued {} {} emails for {}", added, kind, date);
     }
 
@@ -128,7 +148,7 @@ public class NotificationService {
         // Reports: read each day's entries for everyone at once, not once per user.
         Map<LocalDate, List<Long>> reportIds = jobs.stream().filter(j -> j.kind().equals(REPORT))
                 .collect(Collectors.groupingBy(Job::date, Collectors.mapping(Job::profileId, Collectors.toList())));
-        Map<LocalDate, Entries> loaded = new HashMap<>();
+        Map<LocalDate, Map<Long, List<TransactionDTO>>> loaded = new HashMap<>();
         reportIds.forEach((date, ids) -> {
             try {
                 loaded.put(date, load(ids, date));
@@ -140,8 +160,8 @@ public class NotificationService {
 
         for (Job job : jobs) {
             ProfileEntity profile = profiles.get(job.profileId());
-            boolean staleReminder = job.kind().equals(REMINDER) && job.date().isBefore(LocalDate.now(clock));
-            if (profile == null || !profile.isEmailsEnabled() || staleReminder) {
+            boolean stale = !job.kind().equals(REPORT) && job.date().isBefore(LocalDate.now(clock));
+            if (profile == null || !wants(profile, job.kind()) || stale) {
                 finish(job, "SKIPPED");
                 continue;
             }
@@ -151,17 +171,25 @@ public class NotificationService {
             try {
                 if (job.kind().equals(REMINDER)) {
                     sendReminder(profile);
-                } else {
-                    Entries entries = loaded.containsKey(job.date())
-                            ? loaded.get(job.date())
-                            : load(List.of(profile.getId()), job.date());
-                    List<IncomeDTO> in = entries.incomes().getOrDefault(profile.getId(), List.of());
-                    List<ExpenseDTO> out = entries.expenses().getOrDefault(profile.getId(), List.of());
-                    if (in.isEmpty() && out.isEmpty()) {
+                } else if (job.kind().equals(BILL)) {
+                    List<RecurringService.Bill> bills = recurringService.billsComingUp(profile.getId(), BILL_NOTICE_DAYS);
+                    if (bills.isEmpty()) { // changed or paused since it was queued
                         finish(job, "SKIPPED");
                         continue;
                     }
-                    sendReport(profile, job.date(), in, out);
+                    sendBills(profile, bills);
+                    recurringService.reminded(bills);
+                } else {
+                    Map<Long, List<TransactionDTO>> byProfile = loaded.containsKey(job.date())
+                            ? loaded.get(job.date())
+                            : load(List.of(profile.getId()), job.date());
+                    List<TransactionDTO> entries = byProfile.getOrDefault(profile.getId(), List.of());
+                    // a day with only transfers had no money come in or go out
+                    if (entries.stream().allMatch(t -> t.type() == TransactionType.TRANSFER)) {
+                        finish(job, "SKIPPED");
+                        continue;
+                    }
+                    sendReport(profile, job.date(), entries);
                 }
                 finish(job, "SENT");
             } catch (Exception e) {
@@ -170,12 +198,20 @@ public class NotificationService {
         }
     }
 
-    private Entries load(List<Long> profileIds, LocalDate date) {
-        return new Entries(incomeService.getIncomesByProfile(profileIds, DateRange.day(date)),
-                expenseService.getExpensesByProfile(profileIds, DateRange.day(date)));
+    private static boolean wants(ProfileEntity profile, String kind) {
+        return kind.equals(REPORT) ? profile.isReportsEnabled() : profile.isRemindersEnabled();
     }
 
-    private record Entries(Map<Long, List<IncomeDTO>> incomes, Map<Long, List<ExpenseDTO>> expenses) {
+    private Map<Long, List<TransactionDTO>> load(List<Long> profileIds, LocalDate date) {
+        return transactionService.byProfiles(profileIds, DateRange.day(date));
+    }
+
+    private static List<TransactionDTO> ofType(List<TransactionDTO> entries, TransactionType type) {
+        return entries.stream().filter(t -> t.type() == type).toList();
+    }
+
+    private static BigDecimal total(List<TransactionDTO> entries) {
+        return entries.stream().map(TransactionDTO::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /**
@@ -211,11 +247,22 @@ public class NotificationService {
                         footer(profile)));
     }
 
-    private void sendReport(ProfileEntity profile, LocalDate date, List<IncomeDTO> incomes,
-                            List<ExpenseDTO> expenses) throws IOException {
+    private void sendBills(ProfileEntity profile, List<RecurringService.Bill> bills) {
+        DateTimeFormatter day = DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH);
+        StringBuilder content = new StringBuilder();
+        table(content, "Due soon", bills.stream().map(b -> new Row(b.name(),
+                b.category() + ", due " + b.due().format(day) + (b.asks() ? ", amount may differ" : ""), b.amount())).toList());
+        content.append(EmailLayout.button("Open Money Manager", frontendUrl + "/recurring"));
+        emailService.sendEmail(EmailKind.REMINDERS, profile.getEmail(), "Bills coming up",
+                EmailLayout.page(frontendUrl, profile.getFullName(), "Coming up", content.toString(), footer(profile)));
+    }
+
+    private void sendReport(ProfileEntity profile, LocalDate date, List<TransactionDTO> entries) throws IOException {
         String label = date.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH));
-        BigDecimal in = incomes.stream().map(IncomeDTO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal out = expenses.stream().map(ExpenseDTO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<TransactionDTO> incomes = ofType(entries, TransactionType.INCOME);
+        List<TransactionDTO> expenses = ofType(entries, TransactionType.EXPENSE);
+        BigDecimal in = total(incomes);
+        BigDecimal out = total(expenses);
 
         StringBuilder content = new StringBuilder(
                 "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
@@ -226,11 +273,12 @@ public class NotificationService {
         content.append("</table>");
 
         DateRange monthToDate = new DateRange(date.withDayOfMonth(1).atStartOfDay(), DateRange.day(date).end());
-        BigDecimal spentThisMonth = expenseService.getExpensesByProfile(List.of(profile.getId()), monthToDate)
-                .getOrDefault(profile.getId(), List.of()).stream()
-                .map(ExpenseDTO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal balance = Objects.requireNonNullElse(incomeRepository.findTotalIncomeByProfileId(profile.getId()), BigDecimal.ZERO)
-                .subtract(Objects.requireNonNullElse(expenseRepository.findTotalExpenseByProfileId(profile.getId()), BigDecimal.ZERO));
+        BigDecimal spentThisMonth = total(ofType(transactionService.byProfiles(List.of(profile.getId()), monthToDate)
+                .getOrDefault(profile.getId(), List.of()), TransactionType.EXPENSE));
+        // what is owned: a card's balance is money owed, not money you have
+        BigDecimal balance = accountService.list(profile.getId()).stream()
+                .filter(a -> a.type() != AccountType.CARD)
+                .map(AccountDTO::balance).reduce(BigDecimal.ZERO, BigDecimal::add);
         content.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:0 0 8px\">");
         // Named, because the report for the last day of a month arrives in the next one.
         String month = date.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
@@ -238,14 +286,14 @@ public class NotificationService {
         summary(content, "Balance now", balance, EmailLayout.BLUE);
         content.append("</table>");
         table(content, "Income", incomes.stream()
-                .map(i -> new Row(i.getName(), i.getCategoryName(), i.getAmount())).toList());
+                .map(i -> new Row(i.name(), i.categoryName(), i.amount())).toList());
         table(content, "Expenses", expenses.stream()
-                .map(e -> new Row(e.getName(), e.getCategoryName(), e.getAmount())).toList());
+                .map(e -> new Row(e.name(), e.categoryName(), e.amount())).toList());
         content.append(EmailLayout.paragraph("The attached Excel file has every entry on one sheet."))
                 .append(EmailLayout.button("Open Money Manager", frontendUrl));
 
         ByteArrayOutputStream file = new ByteArrayOutputStream();
-        excelService.writeFullReportToExcel(file, incomes, expenses);
+        excelService.writeFullReportToExcel(file, entries);
         emailService.sendEmailWithAttachment(EmailKind.REMINDERS, profile.getEmail(), "Daily Report — " + label,
                 EmailLayout.page(frontendUrl, profile.getFullName(), "Your day, " + label, content.toString(), footer(profile)),
                 file.toByteArray(), "daily_report_" + date + ".xlsx");

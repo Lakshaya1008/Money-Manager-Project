@@ -1,0 +1,37 @@
+package in.lakshayajain.moneymanager.dto;
+
+import in.lakshayajain.moneymanager.entity.AccountType;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import lombok.Builder;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * One account, as a reply and as a request. A request leaves out what it does not change; an empty
+ * last4 or a credit limit of 0 clears it. {@code balance} is today's, negative for money owed on a card.
+ */
+@Builder
+public record AccountDTO(
+        Long id,
+        @Size(max = 100, message = "Name can be at most 100 characters")
+        @Pattern(regexp = "(?!.*([0-9][ -]?){12}).*", message = "Do not type a card or account number here")
+        String name,
+        AccountType type,
+        @Pattern(regexp = "[0-9]{4}|", message = "Enter only the last 4 digits") String last4,
+        BigDecimal openingBalance,
+        @Digits(integer = 12, fraction = 2, message = "Balance can have up to 12 digits and 2 decimal places")
+        BigDecimal balance,
+        @DecimalMin(value = "0", message = "Credit limit cannot be negative")
+        @Digits(integer = 12, fraction = 2, message = "Credit limit can have up to 12 digits and 2 decimal places")
+        BigDecimal creditLimit,
+        Boolean isDefault,
+        Boolean archived,
+        Boolean inSafeToSpend,
+        List<PaymentMethodDTO> paymentMethods,
+        UUID requestKey) { // in a request: sent twice, it adds once
+}

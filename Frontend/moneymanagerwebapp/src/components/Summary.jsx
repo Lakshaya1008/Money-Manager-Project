@@ -2,11 +2,10 @@ import {useState} from "react";
 import {ChevronLeft, ChevronRight} from "lucide-react";
 import CustomPieChart from "./CustomPieChart.jsx";
 import CustomLineChart from "./CustomLineChart.jsx";
-import {monthTotals, shiftMonth, spendingByHead} from "../util/passbook.js";
+import {monthTotals, shiftMonth, spendingByHead, totalOf} from "../util/passbook.js";
 import {formatMoney, prepareIncomeLineChartData, todayInputValue} from "../util/util.js";
 
 const COLORS = ["#1D4E89", "#8A1C1C", "#1F6B3A", "#b45309", "#4A7AAE", "#be185d", "#0f766e", "#6b7280"];
-const sum = (list) => list.reduce((paise, e) => paise + Math.round(e.amount * 100), 0) / 100;
 
 const Panel = ({title, empty, children}) => (
     <div className="panel">
@@ -18,7 +17,7 @@ const Panel = ({title, empty, children}) => (
 const split = (rows) => [rows.filter((r) => r.type === "income"), rows.filter((r) => r.type === "expense")];
 
 // rows: the passbook entries, newest first. Totals come from them, so they always match the list.
-export const Totals = ({rows}) => {
+export const Totals = ({rows, balance}) => {
     const thisMonth = todayInputValue().slice(0, 7);
     const [month, setMonth] = useState(thisMonth);
     // entries dated ahead can still be reached
@@ -30,7 +29,7 @@ export const Totals = ({rows}) => {
         <div className="panel tabular-nums">
             <div className="px-4 py-3 bg-purple-600 text-white">
                 <p className="text-[13px]">Balance, all time</p>
-                <p className="dot text-3xl break-words">₹{formatMoney(rows[0]?.balance ?? 0)}</p>
+                <p className="dot text-3xl break-words">₹{formatMoney(balance)}</p>
             </div>
             <div className="flex items-center justify-between px-1.5 border-b border-[#C9D8E6]">
                 <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} disabled={month <= first}
@@ -63,7 +62,7 @@ export const Charts = ({rows}) => {
             <div className="grid @min-[640px]:grid-cols-2 gap-4 items-start">
                 <Panel title="Spending by category" empty={!byHead.length && "No expenses yet."}>
                     <CustomPieChart data={byHead} colors={COLORS} label="Total expense"
-                                    totalAmount={`₹${formatMoney(sum(expense))}`} showTextAnchor />
+                                    totalAmount={`₹${formatMoney(totalOf(expense))}`} showTextAnchor />
                 </Panel>
                 <div className="grid gap-4">
                     {[["Spending this month", expense, "#8A1C1C"], ["Income this month", income, "#1F6B3A"]].map(([title, list, color]) => {
