@@ -32,6 +32,7 @@
 ## 📋 Table of Contents
 
 - [Overview](#-overview)
+- [Screenshots](#-screenshots)
 - [Features](#-features)
 - [Tech Stack](#-tech-stack)
 - [Architecture](#-architecture)
@@ -49,6 +50,16 @@
 ## 🎯 Overview
 
 Money Manager is a personal income and expense tracker. You sign up, activate the account from an email link, and write entries in a passbook by typing one line such as `250 swiggy`. The passbook keeps a running balance, shows totals and charts, and gives Excel reports that you can download or have emailed to you.
+
+---
+
+## 📸 Screenshots
+
+| Home | Sign in |
+|---|---|
+| ![Home page with the example passbook](screenshots/home.png) | ![Sign in page](screenshots/sign-in.png) |
+| **Create an account** | **Forgot password** |
+| ![Create an account page](screenshots/sign-up.png) | ![Forgot password page](screenshots/forgot-password.png) |
 
 ---
 
