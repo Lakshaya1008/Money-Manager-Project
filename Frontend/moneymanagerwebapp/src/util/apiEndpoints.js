@@ -35,6 +35,7 @@ export const API_ENDPOINTS = {
 
     // ─── Standing instructions ──────────────────────────────────────
     SAFE_TO_SPEND: `${BASE_URL}/insights/safe-to-spend`,
+    CASH_FLOW:     `${BASE_URL}/insights/cash-flow`,
     RECURRING:     `${BASE_URL}/recurring`,
     RECURRING_ONE: (id) => `${BASE_URL}/recurring/${id}`,
 

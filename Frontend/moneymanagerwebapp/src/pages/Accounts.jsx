@@ -5,13 +5,14 @@ import Dashboard from "../components/Dashboard.jsx";
 import Modal from "../components/Modal.jsx";
 import DeleteAlert from "../components/DeleteAlert.jsx";
 import Slip from "../components/Slip.jsx";
+import Forecast from "../components/Forecast.jsx";
 import {Field, Save, useSubmit} from "../components/Form.jsx";
 import {useUser} from "../hooks/useUser.jsx";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {readAgain} from "../util/passbookStore.js";
 import {accountLabel, keyFor, totalOf} from "../util/passbook.js";
-import {errorText, formatMoney} from "../util/util.js";
+import {errorText, formatDate, formatMoney, todayInputValue} from "../util/util.js";
 
 const KINDS = {CASH: "Cash", BANK: "Bank", WALLET: "Wallet", CARD: "Credit card"};
 
@@ -25,12 +26,20 @@ const AccountForm = ({account, onSave}) => {
     const [balance, setBalance] = useState(shown);
     const [limit, setLimit] = useState(account?.creditLimit ? String(account.creditLimit) : "");
     const [spendable, setSpendable] = useState(account?.inSafeToSpend ?? true);
+    // the minimum of an older statement is not shown, and only a changed box is sent
+    const opened = [String(account?.statementDay ?? ""), String(account?.dueDay ?? ""), String(account?.bill?.minimumDue ?? "")];
+    const [statementDay, setStatementDay] = useState(opened[0]);
+    const [dueDay, setDueDay] = useState(opened[1]);
+    const [minimumDue, setMinimumDue] = useState(opened[2]);
     const [saving, submit] = useSubmit(() => onSave({
         name, type,
         ...(type !== "CASH" && {last4}),
         // an unchanged or emptied balance is not sent: an entry added meanwhile must not be undone by it
         ...(balance !== shown && balance !== "" && {balance: card ? 0 - Number(balance) : Number(balance)}),
         ...(card ? {creditLimit: Number(limit)} : {inSafeToSpend: spendable}),
+        ...(card && statementDay !== opened[0] && {statementDay: Number(statementDay)}),
+        ...(card && dueDay !== opened[1] && {dueDay: Number(dueDay)}),
+        ...(card && minimumDue !== opened[2] && {minimumDue: Number(minimumDue)}),
     }));
 
     return (
@@ -60,6 +69,22 @@ const AccountForm = ({account, onSave}) => {
                     <input type="number" step="0.01" min="0" value={limit} onChange={(e) => setLimit(e.target.value)}
                            className="field w-full"/>
                 </Field>
+            )}
+            {card && (
+                <>
+                    <div className="grid grid-cols-2 gap-3">
+                        {[["Statement day", statementDay, setStatementDay], ["Due day", dueDay, setDueDay]].map(([label, value, set]) => (
+                            <Field key={label} label={label}>
+                                <input type="number" min="1" max="31" step="1" value={value} onChange={(e) => set(e.target.value)}
+                                       placeholder="1 to 31" className="field w-full"/>
+                            </Field>
+                        ))}
+                    </div>
+                    <Field label="Minimum due on the last statement (optional)">
+                        <input type="number" step="0.01" min="0" value={minimumDue} onChange={(e) => setMinimumDue(e.target.value)}
+                               className="field w-full"/>
+                    </Field>
+                </>
             )}
             {!card && (
                 <label className="flex items-center gap-2 mb-3 text-sm">
@@ -197,6 +222,12 @@ const Accounts = () => {
                                         </p>
                                     </div>
                                     {a.creditLimit > 0 && <p className="text-sm text-gray-600">Limit ₹{formatMoney(a.creditLimit)}</p>}
+                                    {!a.archived && a.bill?.unpaid > 0 && (
+                                        <p className="text-sm text-[#8A1C1C]">
+                                            Bill ₹{formatMoney(a.bill.unpaid)} {a.bill.dueDate < todayInputValue() ? "was due" : "due"} {formatDate(a.bill.dueDate)}
+                                            {a.bill.minimumDue > 0 && ` · minimum ₹${formatMoney(a.bill.minimumDue)}`}
+                                        </p>
+                                    )}
                                     {a.paymentMethods?.length > 0 && (
                                         <ul className="text-sm text-gray-700">
                                             {a.paymentMethods.map((m) => (
@@ -231,6 +262,7 @@ const Accounts = () => {
                                 </li>
                             ))}
                         </ul>
+                        <Forecast changed={accounts}/>
                     </div>
                 )}
 

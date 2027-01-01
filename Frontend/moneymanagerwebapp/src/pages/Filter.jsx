@@ -10,6 +10,7 @@ import { passbookRows, statementRows, totalOf as sum } from "../util/passbook.js
 import { readEntries } from "../util/passbookStore.js";
 import { hiddenKeys, watchHidden } from "../util/deletes.js";
 import Book from "../components/Book.jsx";
+import Calendar from "../components/Calendar.jsx";
 import { saveReport } from "../util/saveReport.js";
 
 // The full report's dates as the server reads them: whole days.
@@ -138,12 +139,13 @@ const Filter = () => {
 
     const showAll = applied.type === "all";
     // Deleted entries are taken out before adding up, so each balance matches the passbook.
+    const rows = useMemo(() => (book
+        ? passbookRows(book.entries.filter((t) => !hidden.has(String(t.id))), book.accounts, applied.account)
+        : []), [book, hidden, applied.account]);
     const entries = useMemo(() => {
-        if (!book) return [];
-        const rows = passbookRows(book.entries.filter((t) => !hidden.has(String(t.id))), book.accounts, applied.account);
         const found = statementRows(rows, applied);
         return applied.type === "all" ? found : found.filter((t) => t.type === applied.type);
-    }, [book, hidden, applied]);
+    }, [rows, applied]);
     const total = sum(entries);
     const onScreen = entries.slice(0, limit);
     const SIGNS = {income: "+", expense: "-", transfer: ""};
@@ -288,6 +290,8 @@ const Filter = () => {
                             </button>
                         )}
                     </section>
+
+                        {book && <Calendar rows={rows}/>}
 
                         <section className="panel">
                             <h2 className="panel-head">Excel reports</h2>

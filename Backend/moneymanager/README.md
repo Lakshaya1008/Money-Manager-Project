@@ -298,6 +298,7 @@ When `TURNSTILE_SECRET_KEY` is set, `/register`, `/forgot-password` and `/resend
 | `POST` | `/recurring/{id}/pause`, `/resume` | Stop for now, or start again |
 | `POST` | `/recurring/{id}/confirm`, `/skip` | `dueDate` and, to record, `amount` of a bill that asks |
 | `GET` | `/insights/safe-to-spend` | What can be spent today; set `payday` (1 to 31) and `monthlySavingsTarget` with `PUT /profile` |
+| `GET` | `/insights/cash-flow?days=30` | Estimate for the next 7, 30 or 90 days; a card's bill needs `statementDay` and `dueDay` on the account |
 | `POST` | `/transactions` | Add `income`, `expense` or `transfer` (with `toAccountId`); a `requestKey` sent twice saves once |
 | `PUT` | `/transactions/{id}` | Change only what is sent |
 | `DELETE` | `/transactions/{id}` | Delete an entry |
