@@ -342,8 +342,9 @@ public class ProfileService {
         if (profileDTO.getProfileImageUrl() != null) {
             currentProfile.setProfileImageUrl(profileDTO.getProfileImageUrl());
         }
-        Boolean reminders = profileDTO.getRemindersEnabled();
-        Boolean reports = profileDTO.getReportsEnabled();
+        Boolean both = profileDTO.getEmailsEnabled();
+        Boolean reminders = profileDTO.getRemindersEnabled() != null ? profileDTO.getRemindersEnabled() : both;
+        Boolean reports = profileDTO.getReportsEnabled() != null ? profileDTO.getReportsEnabled() : both;
         if (reminders != null || reports != null) {
             if ((Boolean.TRUE.equals(reminders) && !currentProfile.isRemindersEnabled())
                     || (Boolean.TRUE.equals(reports) && !currentProfile.isReportsEnabled())) {
@@ -401,8 +402,10 @@ public class ProfileService {
     /** Swaps a refresh token for a new access token and a new refresh token. */
     @Transactional
     public Session refresh(String token) {
+        // the version is compared again: a password change can land between using the token and reading the account
         ProfileEntity profile = refreshTokens.use(token)
-                .flatMap(profileRepository::findById)
+                .flatMap(used -> profileRepository.findById(used.profileId())
+                        .filter(found -> found.getTokenVersion() == used.tokenVersion()))
                 .orElseThrow(() -> new AuthenticationException("Please sign in again"));
         return session(profile);
     }

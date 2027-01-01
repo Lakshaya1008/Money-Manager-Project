@@ -1,4 +1,4 @@
-import {useContext, useState} from "react";
+import {useContext, useEffect, useState} from "react";
 import toast from "react-hot-toast";
 import Modal from "./Modal.jsx";
 import {AppContext} from "../context/AppContext.jsx";
@@ -6,27 +6,43 @@ import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {EMAIL_CHOICES} from "../util/emailChoices.js";
 
+const NONE = {remindersEnabled: false, reportsEnabled: false};
+
 // Shown once, after the first sign-in. Closing it means no to both.
 const EmailChoice = () => {
     const {user, updateUser} = useContext(AppContext);
-    const [choice, setChoice] = useState({remindersEnabled: false, reportsEnabled: false});
+    const [choice, setChoice] = useState(NONE);
     const [saving, setSaving] = useState(false);
+    const [ask, setAsk] = useState(false);
+    const [failed, setFailed] = useState(false);
+
+    // The saved copy can be old: ask the server, as another device may have answered already.
+    useEffect(() => {
+        axiosConfig.get(API_ENDPOINTS.GET_USER_INFO)
+            .then(({data}) => { updateUser(data); setAsk(data.emailsAsked === false); })
+            .catch(() => {}); // asked again on the next visit
+    }, [updateUser]);
 
     const save = async (picked) => {
+        if (saving) return;
         setSaving(true);
         try {
             const response = await axiosConfig.put(API_ENDPOINTS.UPDATE_PROFILE, picked);
             updateUser({...user, ...response.data});
+            setAsk(false);
         } catch (error) {
+            setFailed(true);
             toast.error(error.response?.data?.message || "Failed to save");
         } finally {
             setSaving(false);
         }
     };
 
+    if (!ask) return null;
+
     return (
         <Modal isOpen title="Which emails do you want?"
-               onClose={() => save({remindersEnabled: false, reportsEnabled: false})}>
+               onClose={() => (failed ? setAsk(false) : save(NONE))}>
             <form onSubmit={(e) => { e.preventDefault(); save(choice); }} className="space-y-4">
                 {EMAIL_CHOICES.map(([field, title, note]) => (
                     <label key={field} className="flex items-center justify-between gap-3 cursor-pointer">

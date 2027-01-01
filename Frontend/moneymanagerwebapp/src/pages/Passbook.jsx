@@ -21,6 +21,8 @@ import {useUser} from "../hooks/useUser.jsx";
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const deleteUrl = (e) => (e.type === "income" ? API_ENDPOINTS.DELETE_INCOME : API_ENDPOINTS.DELETE_EXPENSE)(e.id);
 const errorText = (error, fallback) => error.response?.data?.message || fallback;
+// the account with this id is still the one signed in
+const signedInAs = (id) => signedInId() === id && !!localStorage.getItem("token");
 
 const Passbook = () => {
     useUser();
@@ -56,8 +58,10 @@ const Passbook = () => {
         if (!p) return;
         pending.current = null;
         clearTimeout(p.timer);
+        // another tab may have renewed the token since the delete was asked for
+        const token = signedInAs(p.by) ? localStorage.getItem("token") : p.token;
         sendDelete(p.entry.key,
-            () => fetch(deleteUrl(p.entry), {method: "DELETE", keepalive: true, headers: {Authorization: `Bearer ${p.token}`}}),
+            () => fetch(deleteUrl(p.entry), {method: "DELETE", keepalive: true, headers: {Authorization: `Bearer ${token}`}}),
             () => toast.error(`Could not delete ${p.entry.name}. It is back in your passbook.`));
     };
 
@@ -66,7 +70,9 @@ const Passbook = () => {
         window.addEventListener("pagehide", sendPending);
         return () => {
             window.removeEventListener("pagehide", sendPending);
-            sendPending();
+            // turning to another page of the app can still renew the token, closing the tab cannot
+            if (signedInAs(pending.current?.by)) commitDelete();
+            else sendPending();
             clearTimeout(undoTimer.current);
         };
     }, []);
@@ -111,7 +117,7 @@ const Passbook = () => {
         if (entry.key === printed) setPrinted("");
         hide(entry.key);
         const token = localStorage.getItem("token");
-        const waiting = {entry, token, timer: setTimeout(commitDelete, 5000)};
+        const waiting = {entry, token, by: signedInId(), timer: setTimeout(commitDelete, 5000)};
         pending.current = waiting;
         // The delete sent as the page closes cannot renew, so a token about to run out is renewed now.
         if (sessionEnded(token, Date.now() + 60000)) renew(token).then((fresh) => { waiting.token = fresh; }).catch(() => {});

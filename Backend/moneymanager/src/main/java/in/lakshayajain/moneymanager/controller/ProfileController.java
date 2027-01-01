@@ -57,8 +57,11 @@ public class ProfileController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@RequestBody AuthDTO authDTO, HttpServletRequest request) {
+    public ResponseEntity<Map<String, Object>> login(@RequestBody AuthDTO authDTO,
+                                                     @CookieValue(name = COOKIE, defaultValue = "") String old,
+                                                     HttpServletRequest request) {
         ProfileService.Session session = profileService.authenticateAndGenerateToken(authDTO, clientIp.of(request));
+        profileService.signOut(old); // the sign-in this browser had before is over
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie(session.refreshToken(), RefreshTokens.LIFE, request))
                 .body(session.body());

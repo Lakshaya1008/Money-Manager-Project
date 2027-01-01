@@ -1,4 +1,5 @@
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import {pagePath} from "./util/pagePath.js";
 import {lazy, Suspense, useEffect} from "react";
 import {BrowserRouter, Navigate, Route, Routes, useLocation} from "react-router";
 import {useAppContext} from "./context/AppContext.jsx";
@@ -29,7 +30,7 @@ const TITLES = {"/home": "", "/login": "Sign in", "/signup": "Sign up", "/activa
 const Title = () => {
     const {pathname} = useLocation();
     useEffect(() => {
-        const title = TITLES[pathname] ?? "Page not found";
+        const title = TITLES[pagePath(pathname)] ?? "Page not found";
         document.title = title ? `${title} · Money Manager` : "Money Manager";
     }, [pathname]);
     return null;

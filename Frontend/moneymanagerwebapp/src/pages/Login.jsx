@@ -45,16 +45,19 @@ const Login = () => {
         setEmail(submittedEmail); // the resend button needs it even when the browser autofilled the box
 
         try {
-            const response = await axiosConfig.post(API_ENDPOINTS.LOGIN, {
-                email: submittedEmail.toLowerCase().trim(),
-                password: submittedPassword,
+            // Under the renewal lock: an earlier sign-out still on its way must not end this sign-in's cookie.
+            await navigator.locks.request("renew", async () => {
+                const response = await axiosConfig.post(API_ENDPOINTS.LOGIN, {
+                    email: submittedEmail.toLowerCase().trim(),
+                    password: submittedPassword,
+                });
+                // Backend returns flat object: {token, id, fullName, email, profileImageUrl, ...}
+                const {token, ...userData} = response.data;
+                if (token) {
+                    login(userData, token);
+                    navigate("/dashboard");
+                }
             });
-            // Backend returns flat object: {token, id, fullName, email, profileImageUrl, ...}
-            const {token, ...userData} = response.data;
-            if (token) {
-                login(userData, token);
-                navigate("/dashboard");
-            }
         } catch (error) {
             // the server does not say whether the account is just not activated yet, so offer the link either way
             setNeedsActivation(error.response?.status === 401);

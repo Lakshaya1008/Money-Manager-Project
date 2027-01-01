@@ -5,6 +5,15 @@ import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 // eslint-disable-next-line react-refresh/only-export-components
 export const AppContext = createContext(null);
 
+// Ends the cookie after a sign-out, and is tried again until the server has heard: signing out offline still counts.
+// Under the renewal lock, so that the cookie a renewal under way sets is the one ended. keepalive: the tab may close.
+const SIGN_OUT = "signOutPending";
+const endCookie = () => navigator.locks.request("renew", async () => {
+    if (!localStorage.getItem(SIGN_OUT) || localStorage.getItem("token")) return;
+    const response = await fetch(API_ENDPOINTS.LOGOUT, {method: "POST", credentials: "include", keepalive: true});
+    if (response.ok) localStorage.removeItem(SIGN_OUT);
+}).catch(() => {});
+
 export const AppContextProvider = ({ children }) => {
     // A run-out access token still counts: the first request renews it from the refresh cookie.
     const [token, setToken] = useState(() => localStorage.getItem("token"));
@@ -37,6 +46,7 @@ export const AppContextProvider = ({ children }) => {
         setToken(jwtToken);
         localStorage.setItem("user", JSON.stringify(userData));
         localStorage.setItem("token", jwtToken);
+        localStorage.removeItem(SIGN_OUT);
     }, []);
 
     const updateUser = useCallback((updatedUser) => {
@@ -52,9 +62,14 @@ export const AppContextProvider = ({ children }) => {
         setToken(null);
         localStorage.removeItem("user");
         localStorage.removeItem("token");
-        // After any renewal under way, so that the cookie it sets is the one ended. keepalive: the tab may close.
-        navigator.locks.request("renew", () =>
-            fetch(API_ENDPOINTS.LOGOUT, {method: "POST", credentials: "include", keepalive: true}).catch(() => {}));
+        localStorage.setItem(SIGN_OUT, "1");
+        endCookie();
+    }, []);
+
+    useEffect(() => {
+        endCookie();
+        window.addEventListener("online", endCookie);
+        return () => window.removeEventListener("online", endCookie);
     }, []);
 
     // The server refused the sign-in on a page that stays put (see axiosConfig).

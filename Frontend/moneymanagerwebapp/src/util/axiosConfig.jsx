@@ -80,7 +80,8 @@ axiosConfig.interceptors.response.use(
     async (error) => {
         const {config, response} = error;
         // The status, not errorCode: a refused download answers with a Blob. A wrong password is also a 401.
-        if (response?.status !== 401 || config.url.endsWith("/login")) return Promise.reject(error);
+        // inLock: sent while holding the renewal lock, so renewing here would wait on itself
+        if (response?.status !== 401 || config.url.endsWith("/login") || config.inLock) return Promise.reject(error);
         const sent = config.headers.Authorization?.slice("Bearer ".length);
         if (sent && !config.renewed) {
             try {

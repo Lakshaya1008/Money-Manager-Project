@@ -52,6 +52,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Calls the real application over HTTP, on a real PostgreSQL built by the Flyway migrations. */
@@ -873,7 +874,7 @@ class ApiTest {
     }
 
     @Test
-    void aRefreshTokenWorksOnce() throws Exception {
+    void aUsedRefreshTokenStopsWorkingAfterAMinute() throws Exception {
         String email = newEmail();
         newAccount(email);
         String first = cookieOf(signIn(email, "secret123"));
@@ -882,6 +883,9 @@ class ApiTest {
 
         assertEquals(200, renewed.statusCode());
         assertEquals(200, call("GET", "/profile", accessTokenOf(renewed), null).status());
+        // the answer above could have been lost on the way, so the same token is still taken for a short while
+        assertEquals(200, post("/refresh", first, null).statusCode());
+        jdbc.update("UPDATE refresh_tokens SET used_at = used_at - INTERVAL '2 minutes' WHERE profile_id = ?", idOf(email));
         assertEquals(401, post("/refresh", first, null).statusCode());
         assertEquals(200, post("/refresh", cookieOf(renewed), null).statusCode());
         assertEquals(401, post("/refresh", null, null).statusCode());
@@ -899,6 +903,17 @@ class ApiTest {
         assertEquals(204, out.statusCode());
         assertTrue(out.headers().firstValue("set-cookie").orElseThrow().contains("Max-Age=0"));
         assertEquals(401, post("/refresh", cookie, null).statusCode());
+    }
+
+    @Test
+    void signingInAgainEndsTheSignInThisBrowserHad() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String first = cookieOf(signIn(email, "secret123"));
+
+        post("/login", first, "{\"email\":\"" + email + "\",\"password\":\"secret123\"}");
+
+        assertEquals(401, post("/refresh", first, null).statusCode());
     }
 
     @Test
@@ -943,6 +958,17 @@ class ApiTest {
                 "{\"token\":\"" + link.group(1) + "\",\"newPassword\":\"newsecret123\"}").status());
 
         assertEquals(401, post("/refresh", cookie, null).statusCode());
+    }
+
+    @Test
+    void theSingleSwitchOfAnAlreadyOpenPageStillSetsBoth() throws Exception {
+        String token = newAccount(newEmail());
+
+        JsonNode answered = call("PUT", "/profile", token, "{\"emailsEnabled\":true}").body();
+
+        assertTrue(answered.get("remindersEnabled").asBoolean());
+        assertTrue(answered.get("reportsEnabled").asBoolean());
+        assertNull(answered.get("emailsEnabled"));
     }
 
     Reply switchEmails(String token, boolean on) throws Exception {

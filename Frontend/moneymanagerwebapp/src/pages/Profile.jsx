@@ -122,13 +122,17 @@ const Profile = () => {
         if (newPassword !== confirmPassword) { toast.error("Passwords do not match"); return; }
         setPasswordLoading(true);
         try {
-            const response = await axiosConfig.put(API_ENDPOINTS.CHANGE_PASSWORD, { oldPassword, newPassword });
-            if (response.status === 200 && JSON.parse(localStorage.getItem("user") || "null")?.id === user.id) {
-                // Other devices are signed out; this one continues with the new token.
-                login(user, response.data.token);
-                toast.success("Password changed successfully");
-                closeModal();
-            }
+            await axiosConfig.get(API_ENDPOINTS.GET_USER_INFO); // renews a run-out token now, before the lock
+            // Under the renewal lock: a renewal must not cross the change that ends the other sign-ins.
+            await navigator.locks.request("renew", async () => {
+                const response = await axiosConfig.put(API_ENDPOINTS.CHANGE_PASSWORD, {oldPassword, newPassword}, {inLock: true});
+                if (response.status === 200 && JSON.parse(localStorage.getItem("user") || "null")?.id === user.id) {
+                    // Other devices are signed out; this one continues with the new token.
+                    login(user, response.data.token);
+                    toast.success("Password changed successfully");
+                    closeModal();
+                }
+            });
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to change password");
         } finally {

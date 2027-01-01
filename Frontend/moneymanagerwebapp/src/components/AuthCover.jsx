@@ -1,5 +1,6 @@
 import {Link, useLocation} from "react-router";
 import Logo from "./Logo.jsx";
+import {pagePath} from "../util/pagePath.js";
 
 const POINTS = [
     "Type 250 swiggy and it is written in, with the balance",
@@ -20,7 +21,7 @@ const TITLES = {
 
 // Sign-in and account pages: the passbook cover on one side, the form on the other.
 const AuthCover = ({children}) => {
-    const {pathname} = useLocation();
+    const pathname = pagePath(useLocation().pathname);
     const [to, label] = pathname === "/login" ? ["/signup", "Get started"] : ["/login", "Sign in"];
 
     return (
