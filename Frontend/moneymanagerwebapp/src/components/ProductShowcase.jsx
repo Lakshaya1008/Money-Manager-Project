@@ -3,8 +3,9 @@ import {Link} from "react-router";
 import {passbookRows} from "../util/passbook.js";
 import {todayInputValue} from "../util/util.js";
 import {useSignedIn} from "../hooks/useSignedIn.js";
+import {loadPage} from "../util/pageLoad.js";
 
-const Charts = lazy(() => import("./Summary.jsx").then((m) => ({default: m.Charts})));
+const Charts = lazy(() => loadPage(() => import("./Summary.jsx")).then((m) => ({default: m.Charts})));
 
 // Made-up entries dated in the current month, so the real charts have something to draw.
 const month = todayInputValue().slice(0, 7);
