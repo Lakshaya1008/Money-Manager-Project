@@ -6,11 +6,11 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
-    // Remove console statements in production
+    // Chatter is removed in production. Errors and warnings stay, or a failure leaves no trace to look at.
     minify: 'terser',
     terserOptions: {
       compress: {
-        drop_console: true,
+        drop_console: ['log', 'info', 'debug', 'trace'],
         drop_debugger: true,
       },
     },

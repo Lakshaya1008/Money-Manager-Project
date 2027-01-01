@@ -1,43 +1,68 @@
-import ErrorBoundary from "./components/ErrorBoundary.jsx";
-import {lazy, Suspense} from "react";
-import {BrowserRouter, Navigate, Route, Routes} from "react-router";
-import {useAppContext} from "./context/AppContext.jsx";
+import PageErrorBoundary from "./components/PageErrorBoundary.jsx";
+import {pagePath} from "./util/pagePath.js";
+import {lazy, Suspense, useEffect} from "react";
+import {BrowserRouter, Navigate, Route, Routes, useLocation} from "react-router";
+import {useSignedIn} from "./hooks/useSignedIn.js";
+import {loadPage} from "./util/pageLoad.js";
+// Part of the app itself: signing out, or a sign-in running out, must not depend on a download.
+import Login from "./pages/Login.jsx";
 import {Toaster} from "react-hot-toast";
 
-const Login = lazy(() => import("./pages/Login.jsx"));
-const Signup = lazy(() => import("./pages/Signup.jsx"));
-const Passbook = lazy(() => import("./pages/Passbook.jsx"));
-const Profile = lazy(() => import("./pages/Profile.jsx"));
-const About = lazy(() => import("./pages/About.jsx"));
-const Activate = lazy(() => import("./pages/Activate.jsx"));
-const Category = lazy(() => import("./pages/Category.jsx"));
-const Filter = lazy(() => import("./pages/Filter.jsx"));
-const ForgotPassword = lazy(() => import("./pages/ForgotPassword.jsx"));
-const ResetPassword = lazy(() => import("./pages/ResetPassword.jsx"));
-const LandingPage = lazy(() => import("./pages/LandingPage.jsx"));
-const Unsubscribe = lazy(() => import("./pages/Unsubscribe.jsx"));
+const lazyPage = (load) => lazy(() => loadPage(load));
+
+const Signup = lazyPage(() => import("./pages/Signup.jsx"));
+const Passbook = lazyPage(() => import("./pages/Passbook.jsx"));
+const Profile = lazyPage(() => import("./pages/Profile.jsx"));
+const About = lazyPage(() => import("./pages/About.jsx"));
+const Activate = lazyPage(() => import("./pages/Activate.jsx"));
+const Accounts = lazyPage(() => import("./pages/Accounts.jsx"));
+const Category = lazyPage(() => import("./pages/Category.jsx"));
+const Filter = lazyPage(() => import("./pages/Filter.jsx"));
+const ForgotPassword = lazyPage(() => import("./pages/ForgotPassword.jsx"));
+const ResetPassword = lazyPage(() => import("./pages/ResetPassword.jsx"));
+const LandingPage = lazyPage(() => import("./pages/LandingPage.jsx"));
+const Unsubscribe = lazyPage(() => import("./pages/Unsubscribe.jsx"));
+const NotFound = lazyPage(() => import("./pages/NotFound.jsx"));
+const Privacy = lazyPage(() => import("./pages/Privacy.jsx"));
+const Contact = lazyPage(() => import("./pages/Contact.jsx"));
+
+const TITLES = {"/home": "", "/login": "Sign in", "/signup": "Sign up", "/activate": "Activate",
+    "/forgot-password": "Forgot password", "/reset-password": "Reset password", "/unsubscribe": "Emails",
+    "/dashboard": "Passbook", "/accounts": "Accounts", "/profile": "Profile", "/category": "Categories", "/filter": "Statements",
+    "/about": "About", "/privacy": "Privacy", "/contact": "Contact", "/income": "Passbook", "/expense": "Passbook",
+    "/": ""};
+
+const Title = () => {
+    const {pathname} = useLocation();
+    useEffect(() => {
+        const title = TITLES[pagePath(pathname)] ?? "Page not found";
+        document.title = title ? `${title} · Money Manager` : "Money Manager";
+    }, [pathname]);
+    return null;
+};
 
 // Root: if logged in → dashboard, else → landing page (matches original behaviour)
 const Root = () => {
-    const {token} = useAppContext();
-    return token ? <Navigate to="/dashboard" replace /> : <Navigate to="/home" replace />;
+    const signedIn = useSignedIn();
+    return signedIn ? <Navigate to="/dashboard" replace /> : <Navigate to="/home" replace />;
 };
 
 const ProtectedRoute = ({children}) => {
-    const {token} = useAppContext();
-    if (!token) return <Navigate to="/login" replace />;
+    const signedIn = useSignedIn();
+    if (!signedIn) return <Navigate to="/login" replace />;
     return children;
 };
 
 const PublicRoute = ({children}) => {
-    const {token} = useAppContext();
-    if (token) return <Navigate to="/dashboard" replace />;
+    const signedIn = useSignedIn();
+    if (signedIn) return <Navigate to="/dashboard" replace />;
     return children;
 };
 
 const App = () => {
     return (
         <BrowserRouter>
+            <Title />
             <Toaster
                 position="top-right"
                 toastOptions={{
@@ -45,7 +70,7 @@ const App = () => {
                     style: {fontSize: "14px"},
                 }}
             />
-            <ErrorBoundary>
+            <PageErrorBoundary>
             <Suspense fallback={<div className="p-10 text-center text-gray-400">Loading…</div>}>
             <Routes>
                 {/* Root — smart redirect */}
@@ -77,6 +102,8 @@ const App = () => {
                 <Route path="/forgot-password" element={<ForgotPassword />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
                 <Route path="/unsubscribe" element={<Unsubscribe />} />
+                <Route path="/privacy" element={<Privacy />} />
+                <Route path="/contact" element={<Contact />} />
 
                 {/* Protected routes */}
                 <Route
@@ -90,6 +117,14 @@ const App = () => {
                 {/* Old links: both lists now live in the passbook */}
                 <Route path="/income" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/expense" element={<Navigate to="/dashboard" replace />} />
+                <Route
+                    path="/accounts"
+                    element={
+                        <ProtectedRoute>
+                            <Accounts />
+                        </ProtectedRoute>
+                    }
+                />
                 <Route
                     path="/category"
                     element={
@@ -125,10 +160,10 @@ const App = () => {
                 />
 
                 {/* Catch-all */}
-                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                <Route path="*" element={<NotFound />} />
             </Routes>
             </Suspense>
-            </ErrorBoundary>
+            </PageErrorBoundary>
         </BrowserRouter>
     );
 };

@@ -1,7 +1,7 @@
 package in.lakshayajain.moneymanager.service;
 
-import in.lakshayajain.moneymanager.dto.ExpenseDTO;
-import in.lakshayajain.moneymanager.dto.IncomeDTO;
+import in.lakshayajain.moneymanager.dto.TransactionDTO;
+import in.lakshayajain.moneymanager.entity.TransactionType;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.ClientAnchor;
@@ -23,7 +23,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -42,7 +41,7 @@ public class ExcelService {
     private static final int MAX_WIDTH = 60;
     private static final int DATE_WIDTH = 14; // "03 Apr 2026", otherwise shown as ########
     private static final int AMOUNT_WIDTH = 18;
-    private static final int TOTAL_LABEL_WIDTH = 16; // "Overall balance" in bold
+    private static final int TOTAL_LABEL_WIDTH = 20; // "Income less expense" in bold
 
     private static final int HEADER_ROW = 1; // the row above holds the stamp
     private static final int STAMP_SIZE = 48; // pixels, square
@@ -57,33 +56,37 @@ public class ExcelService {
     private record Entry(LocalDateTime date, String type, String name, String category, double amount) {
     }
 
-    public void writeIncomesToExcel(OutputStream httpStream, List<IncomeDTO> incomes) throws IOException {
+    public void writeIncomesToExcel(OutputStream httpStream, List<TransactionDTO> incomes) throws IOException {
         write(httpStream, "Incomes", incomes.stream().map(ExcelService::entry).toList(), false);
     }
 
-    public void writeExpensesToExcel(OutputStream httpStream, List<ExpenseDTO> expenses) throws IOException {
+    public void writeExpensesToExcel(OutputStream httpStream, List<TransactionDTO> expenses) throws IOException {
         write(httpStream, "Expenses", expenses.stream().map(ExcelService::entry).toList(), false);
     }
 
-    public void writeFullReportToExcel(OutputStream httpStream, List<IncomeDTO> incomes, List<ExpenseDTO> expenses) throws IOException {
-        List<Entry> entries = new ArrayList<>(incomes.stream().map(ExcelService::entry).toList());
-        entries.addAll(expenses.stream().map(ExcelService::entry).toList());
+    /** Money moved between accounts: it is neither earned nor spent, and the category says from where to where. */
+    public void writeTransfersToExcel(OutputStream httpStream, List<TransactionDTO> transfers) throws IOException {
+        write(httpStream, "Transfers", transfers.stream().map(ExcelService::entry).toList(), false);
+    }
+
+    /** Every kind on one sheet. Transfers are listed, and the totals add only income and expense. */
+    public void writeFullReportToExcel(OutputStream httpStream, List<TransactionDTO> all) throws IOException {
+        List<Entry> entries = new ArrayList<>(all.stream().map(ExcelService::entry).toList());
         // newest first, entries without a date last
         entries.sort(Comparator.comparing(Entry::date, Comparator.nullsLast(Comparator.reverseOrder())));
         write(httpStream, "All Transactions", entries, true);
     }
 
-    private static Entry entry(IncomeDTO income) {
-        return entry(income.getDate(), "Income", income.getName(), income.getCategoryName(), income.getAmount());
-    }
-
-    private static Entry entry(ExpenseDTO expense) {
-        return entry(expense.getDate(), "Expense", expense.getName(), expense.getCategoryName(), expense.getAmount());
-    }
-
-    private static Entry entry(LocalDateTime date, String type, String name, String category, BigDecimal amount) {
-        return new Entry(date, type, name != null ? name : "N/A", category != null ? category : "N/A",
-                amount != null ? amount.doubleValue() : 0);
+    private static Entry entry(TransactionDTO t) {
+        String type = switch (t.type()) {
+            case INCOME -> "Income";
+            case EXPENSE -> "Expense";
+            case TRANSFER -> "Transfer";
+        };
+        String category = t.categoryName() != null ? t.categoryName()
+                : t.type() == TransactionType.TRANSFER ? "" : "N/A";
+        return new Entry(t.date(), type, t.name() != null ? t.name() : "N/A", category,
+                t.amount() != null ? t.amount().doubleValue() : 0);
     }
 
     private static void write(OutputStream httpStream, String sheetName, List<Entry> entries, boolean withType)
@@ -196,7 +199,7 @@ public class ExcelService {
         String types = "B" + first + ":B" + last;
         total(sheet, styles, row, column, "All income", "ROUND(SUMIF(" + types + ",\"Income\"," + amounts + "),2)", income);
         total(sheet, styles, row + 1, column, "All expense", "ROUND(SUMIF(" + types + ",\"Expense\"," + amounts + "),2)", expense);
-        total(sheet, styles, row + 2, column, "Overall balance", "ROUND(" + letter + (row + 1) + "-" + letter + (row + 2) + ",2)", round(income - expense));
+        total(sheet, styles, row + 2, column, "Income less expense", "ROUND(" + letter + (row + 1) + "-" + letter + (row + 2) + ",2)", round(income - expense));
     }
 
     private static double sum(List<Entry> entries, String type) {

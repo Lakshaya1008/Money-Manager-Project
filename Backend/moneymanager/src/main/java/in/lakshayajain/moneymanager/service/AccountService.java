@@ -1,0 +1,203 @@
+package in.lakshayajain.moneymanager.service;
+
+import in.lakshayajain.moneymanager.dto.AccountDTO;
+import in.lakshayajain.moneymanager.dto.PaymentMethodDTO;
+import in.lakshayajain.moneymanager.entity.AccountEntity;
+import in.lakshayajain.moneymanager.entity.AccountType;
+import in.lakshayajain.moneymanager.entity.PaymentMethodEntity;
+import in.lakshayajain.moneymanager.entity.PaymentMethodType;
+import in.lakshayajain.moneymanager.entity.ProfileEntity;
+import in.lakshayajain.moneymanager.exception.ResourceNotFoundException;
+import in.lakshayajain.moneymanager.exception.ValidationException;
+import in.lakshayajain.moneymanager.repository.AccountRepository;
+import in.lakshayajain.moneymanager.repository.PaymentMethodRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class AccountService {
+
+    static final int MAX_ACCOUNTS = 30;
+    static final int MAX_PAYMENT_METHODS = 20; // per account
+
+    private final AccountRepository accounts;
+    private final PaymentMethodRepository paymentMethods;
+
+    /** The one access check: an account that is this user's and not closed. */
+    public AccountEntity open(Long id, ProfileEntity me) {
+        return accounts.findByIdAndProfileId(id, me.getId())
+                .filter(a -> !a.isArchived())
+                .orElseThrow(() -> new ResourceNotFoundException("Account", id));
+    }
+
+    public AccountEntity defaultFor(ProfileEntity me) {
+        // missing only for an account activated by the old server after the upgrade had run
+        return accounts.findByProfileIdAndIsDefaultTrue(me.getId()).orElseGet(() -> accounts.save(cash(me)));
+    }
+
+    /** Holds both rows until the transfer is saved. */
+    public void lock(ProfileEntity me, AccountEntity from, AccountEntity to) {
+        accounts.lock(me.getId(), List.of(from.getId(), to.getId()));
+    }
+
+    /** Every account makes sense only with cash to start from. */
+    public void createFirst(ProfileEntity profile) {
+        if (!accounts.existsByProfileId(profile.getId())) {
+            accounts.save(cash(profile));
+        }
+    }
+
+    private static AccountEntity cash(ProfileEntity profile) {
+        return AccountEntity.builder().profile(profile).name("Cash").type(AccountType.CASH).isDefault(true).build();
+    }
+
+    @Transactional(readOnly = true)
+    public List<AccountDTO> list(Long profileId) {
+        Map<Long, BigDecimal> sums = sums(profileId);
+        Map<Long, List<PaymentMethodDTO>> methods = paymentMethods.findByAccountProfileIdOrderById(profileId).stream()
+                .collect(Collectors.groupingBy(m -> m.getAccount().getId(),
+                        Collectors.mapping(AccountService::toDTO, Collectors.toList())));
+        return accounts.findByProfileIdOrderById(profileId).stream()
+                .map(a -> toDTO(a, sums.getOrDefault(a.getId(), BigDecimal.ZERO), methods.getOrDefault(a.getId(), List.of())))
+                .toList();
+    }
+
+    @Transactional
+    public AccountDTO add(AccountDTO dto, ProfileEntity me) {
+        if (dto.requestKey() != null) { // a retry of a save that got through
+            var done = accounts.findByProfileIdAndRequestKey(me.getId(), dto.requestKey());
+            if (done.isPresent()) {
+                return list(me.getId()).stream().filter(a -> a.id().equals(done.get().getId())).findFirst().orElseThrow();
+            }
+        }
+        if (dto.type() == null) {
+            throw new ValidationException("type", "Type is required: cash, bank, wallet or card");
+        }
+        if (dto.name() == null) {
+            throw new ValidationException("name", "Name is required");
+        }
+        if (accounts.countByProfileId(me.getId()) >= MAX_ACCOUNTS) {
+            throw new ValidationException("name", "You have reached the limit of " + MAX_ACCOUNTS + " accounts");
+        }
+        AccountEntity account = AccountEntity.builder().profile(me).type(dto.type()).requestKey(dto.requestKey()).build();
+        apply(account, dto, BigDecimal.ZERO);
+        return toDTO(accounts.save(account), BigDecimal.ZERO, List.of());
+    }
+
+    @Transactional
+    public void update(Long id, AccountDTO dto, ProfileEntity me) {
+        AccountEntity account = open(id, me);
+        if (dto.type() != null && dto.type() != account.getType()) {
+            throw new ValidationException("type", "The type of an account cannot be changed");
+        }
+        apply(account, dto, sums(me.getId()).getOrDefault(id, BigDecimal.ZERO));
+    }
+
+    /** An account with entries is closed, so that they stay; an unused one is removed. */
+    @Transactional
+    public void close(Long id, ProfileEntity me) {
+        accounts.lock(me.getId(), List.of(id)); // closing and choosing the default wait for each other
+        AccountEntity account = open(id, me);
+        if (account.isDefault()) {
+            throw new ValidationException("account", "Make another account the default first");
+        }
+        Map<Long, BigDecimal> sums = sums(me.getId());
+        if (account.getOpeningBalance().add(sums.getOrDefault(id, BigDecimal.ZERO)).signum() != 0) {
+            throw new ValidationException("account", "Move its money out, or set its balance to 0, before closing it");
+        }
+        if (sums.containsKey(id)) {
+            account.setArchived(true);
+        } else {
+            accounts.delete(account);
+        }
+    }
+
+    @Transactional
+    public void makeDefault(Long id, ProfileEntity me) {
+        accounts.lock(me.getId(), List.of(id));
+        AccountEntity account = open(id, me);
+        accounts.findByProfileIdAndIsDefaultTrue(me.getId()).ifPresent(old -> old.setDefault(false));
+        accounts.flush(); // only one row may be the default, even for a moment
+        account.setDefault(true);
+    }
+
+    @Transactional
+    public PaymentMethodDTO addPaymentMethod(Long accountId, PaymentMethodDTO dto, ProfileEntity me) {
+        AccountEntity account = open(accountId, me);
+        if (dto.requestKey() != null) {
+            var done = paymentMethods.findByAccountIdAndRequestKey(accountId, dto.requestKey());
+            if (done.isPresent()) {
+                return toDTO(done.get());
+            }
+        }
+        boolean fits = account.getType() == AccountType.BANK
+                || (account.getType() == AccountType.WALLET && dto.type() == PaymentMethodType.UPI);
+        if (!fits) {
+            throw new ValidationException("type", "A debit card belongs to a bank account, and UPI to a bank or wallet");
+        }
+        if (paymentMethods.countByAccountId(accountId) >= MAX_PAYMENT_METHODS) {
+            throw new ValidationException("type", "An account can have " + MAX_PAYMENT_METHODS + " cards and UPI IDs");
+        }
+        return toDTO(paymentMethods.save(PaymentMethodEntity.builder().account(account).type(dto.type())
+                .label(dto.label().trim()).last4(blankToNull(dto.last4())).requestKey(dto.requestKey()).build()));
+    }
+
+    @Transactional
+    public void removePaymentMethod(Long id, ProfileEntity me) {
+        paymentMethods.delete(paymentMethods.findByIdAndAccountProfileId(id, me.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Card or UPI", id)));
+    }
+
+    public boolean isOn(Long paymentMethodId, AccountEntity account) {
+        return paymentMethods.existsByIdAndAccountId(paymentMethodId, account.getId());
+    }
+
+    // sum: what the account's entries add up to, to turn today's balance into a starting one
+    private static void apply(AccountEntity account, AccountDTO dto, BigDecimal sum) {
+        if (dto.name() != null) {
+            if (dto.name().isBlank()) {
+                throw new ValidationException("name", "Name is required");
+            }
+            account.setName(dto.name().trim());
+        }
+        if (dto.last4() != null) {
+            account.setLast4(blankToNull(dto.last4()));
+        }
+        if (dto.creditLimit() != null && account.getType() == AccountType.CARD) {
+            account.setCreditLimit(dto.creditLimit().signum() == 0 ? null : dto.creditLimit());
+        }
+        if (dto.balance() != null) {
+            account.setOpeningBalance(dto.balance().subtract(sum));
+        }
+        if (dto.inSafeToSpend() != null) {
+            account.setInSafeToSpend(dto.inSafeToSpend());
+        }
+    }
+
+    private Map<Long, BigDecimal> sums(Long profileId) {
+        return accounts.entrySums(profileId).stream()
+                .collect(Collectors.toMap(row -> (Long) row[0], row -> (BigDecimal) row[1]));
+    }
+
+    private static String blankToNull(String text) {
+        return text == null || text.isBlank() ? null : text;
+    }
+
+    private static PaymentMethodDTO toDTO(PaymentMethodEntity m) {
+        return new PaymentMethodDTO(m.getId(), m.getType(), m.getLabel(), m.getLast4(), m.getRequestKey());
+    }
+
+    private static AccountDTO toDTO(AccountEntity a, BigDecimal sum, List<PaymentMethodDTO> methods) {
+        return AccountDTO.builder().id(a.getId()).name(a.getName()).type(a.getType()).last4(a.getLast4())
+                .openingBalance(a.getOpeningBalance()).balance(a.getOpeningBalance().add(sum))
+                .creditLimit(a.getCreditLimit()).isDefault(a.isDefault()).archived(a.isArchived())
+                .inSafeToSpend(a.isInSafeToSpend()).paymentMethods(methods).requestKey(a.getRequestKey()).build();
+    }
+}

@@ -42,6 +42,8 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception {
         httpSecurity.cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
+                // Spring's own /logout would answer with a redirect before the controller is reached
+                .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/status",
@@ -49,6 +51,8 @@ public class SecurityConfig {
                                 "/register",
                                 "/activate",
                                 "/login",
+                                "/refresh",
+                                "/logout",
                                 "/forgot-password",
                                 "/resend-activation",
                                 "/unsubscribe",
