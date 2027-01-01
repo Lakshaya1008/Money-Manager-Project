@@ -132,9 +132,17 @@ class ApiTest {
         return jdbc.queryForObject("SELECT id FROM profile WHERE email = ?", Long.class, email);
     }
 
-    /** Registers, activates and signs in; returns the token. */
+    /** Registers, activates and signs in, with both daily emails on; returns the token. */
     String user() throws Exception {
         String email = newEmail();
+        String token = newAccount(email);
+        // set in the database, so that nothing counts as a switch from off to on
+        jdbc.update("UPDATE profile SET emails_enabled = TRUE, reports_enabled = TRUE, emails_asked = TRUE WHERE email = ?", email);
+        return token;
+    }
+
+    /** As a new account is before it has answered which emails it wants. */
+    String newAccount(String email) throws Exception {
         assertEquals(201, register(email, "").status());
         String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
         assertEquals(200, activate(activation, "secret123").status());
@@ -354,7 +362,7 @@ class ApiTest {
 
     @Test
     void theReportEscapesNamesIsSentOnceAndCanBeUnsubscribed() throws Exception {
-        jdbc.update("UPDATE profile SET emails_enabled = FALSE");
+        jdbc.update("UPDATE profile SET emails_enabled = FALSE, reports_enabled = FALSE");
         String token = user();
         long id = call("GET", "/profile", token, null).body().get("id").asLong();
         long category = category(token, "EXPENSE", "Snacks");
@@ -382,7 +390,7 @@ class ApiTest {
         String unsubscribe = link.substring(0, link.indexOf('"'));
         assertEquals(200, call("POST", "/unsubscribe", null, "{\"token\":\"" + unsubscribe + "\"}").status());
         assertEquals(400, call("POST", "/unsubscribe", null, "{\"token\":\"" + id + ".forged\"}").status());
-        assertEquals(false, jdbc.queryForObject("SELECT emails_enabled FROM profile WHERE id = ?", Boolean.class, id));
+        assertEquals(false, jdbc.queryForObject("SELECT emails_enabled OR reports_enabled FROM profile WHERE id = ?", Boolean.class, id));
     }
 
     @Test
@@ -399,7 +407,7 @@ class ApiTest {
 
     @Test
     void aFailedEmailIsKeptForAnotherTry() throws Exception {
-        jdbc.update("UPDATE profile SET emails_enabled = FALSE");
+        jdbc.update("UPDATE profile SET emails_enabled = FALSE, reports_enabled = FALSE");
         String token = user();
         long id = call("GET", "/profile", token, null).body().get("id").asLong();
         doThrow(new RuntimeException("mail server down")).when(emailService)
@@ -485,7 +493,7 @@ class ApiTest {
 
         assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", email.toUpperCase(), "REMINDERS"));
 
-        assertFalse(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertFalse(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
         assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", newEmail(), "REMINDERS"),
                 "an address without an account is nothing to complain about");
     }
@@ -500,7 +508,7 @@ class ApiTest {
         assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", email, null));
         assertEquals(204, brevoEvent("test-webhook-token", "delivered", email, "REMINDERS"));
 
-        assertTrue(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertTrue(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
     }
 
     @Test
@@ -512,7 +520,7 @@ class ApiTest {
         assertEquals(401, brevoEvent("", "unsubscribed", email, "REMINDERS"));
         assertEquals(401, brevoEvent("wrong", "unsubscribed", email, "REMINDERS"));
 
-        assertTrue(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertTrue(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -527,7 +535,7 @@ class ApiTest {
         profileService.turnEmailsOff(email);
 
         assertThrows(OptimisticLockingFailureException.class, () -> profileRepository.save(older));
-        assertFalse(profileRepository.findByEmail(email).orElseThrow().isEmailsEnabled());
+        assertFalse(profileRepository.findByEmail(email).orElseThrow().isRemindersEnabled());
     }
 
     @Test
@@ -792,8 +800,41 @@ class ApiTest {
                 jdbc.queryForObject("SELECT full_name FROM profile WHERE email = ?", String.class, email));
     }
 
+    private List<String> queuedFor(long profile) {
+        return jdbc.queryForList("SELECT kind FROM email_jobs WHERE profile_id = ? ORDER BY kind", String.class, profile);
+    }
+
+    @Test
+    void aNewAccountGetsNoDailyEmailsUntilItSaysWhich() throws Exception {
+        String email = newEmail();
+        String token = newAccount(email);
+        long id = idOf(email);
+        assertFalse(login(email, "secret123").body().get("emailsAsked").asBoolean());
+
+        notifications.queueReminders();
+        notifications.queueReports();
+        assertEquals(List.of(), queuedFor(id));
+
+        Reply answered = call("PUT", "/profile", token, "{\"remindersEnabled\":true,\"reportsEnabled\":false}");
+        assertTrue(answered.body().get("emailsAsked").asBoolean());
+        notifications.queueReminders();
+        notifications.queueReports();
+        assertEquals(List.of("REMINDER"), queuedFor(id));
+    }
+
+    @Test
+    void sayingNoToBothIsStillAnAnswer() throws Exception {
+        String token = newAccount(newEmail());
+
+        Reply answered = call("PUT", "/profile", token, "{\"remindersEnabled\":false,\"reportsEnabled\":false}");
+
+        assertTrue(answered.body().get("emailsAsked").asBoolean());
+        assertTrue(call("GET", "/profile", token, null).body().get("emailsAsked").asBoolean());
+        verify(emailService, times(0)).unblock(any());
+    }
+
     Reply switchEmails(String token, boolean on) throws Exception {
-        return call("PUT", "/profile", token, "{\"emailsEnabled\":" + on + "}");
+        return call("PUT", "/profile", token, "{\"remindersEnabled\":" + on + ",\"reportsEnabled\":" + on + "}");
     }
 
     @Test
@@ -802,7 +843,7 @@ class ApiTest {
         String email = call("GET", "/profile", token, null).body().get("email").asString();
         brevoEvent("test-webhook-token", "unsubscribed", email, "REMINDERS");
 
-        assertTrue(switchEmails(token, true).body().get("emailsEnabled").asBoolean());
+        assertTrue(switchEmails(token, true).body().get("remindersEnabled").asBoolean());
         switchEmails(token, true);
         call("PUT", "/profile/update-name", token, "{\"fullName\":\"New Name\"}");
         switchEmails(token, false);
@@ -818,6 +859,6 @@ class ApiTest {
 
         assertEquals(503, switchEmails(token, true).status());
 
-        assertFalse(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertFalse(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
     }
 }

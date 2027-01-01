@@ -25,7 +25,9 @@ public class ProfileDTO {
     private String password;
 
     private String profileImageUrl;
-    private Boolean emailsEnabled;
+    private Boolean remindersEnabled;
+    private Boolean reportsEnabled;
+    private Boolean emailsAsked;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

@@ -1,6 +1,6 @@
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
-import {lazy, Suspense} from "react";
-import {BrowserRouter, Navigate, Route, Routes} from "react-router";
+import {lazy, Suspense, useEffect} from "react";
+import {BrowserRouter, Navigate, Route, Routes, useLocation} from "react-router";
 import {useAppContext} from "./context/AppContext.jsx";
 import {Toaster} from "react-hot-toast";
 
@@ -16,6 +16,24 @@ const ForgotPassword = lazy(() => import("./pages/ForgotPassword.jsx"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword.jsx"));
 const LandingPage = lazy(() => import("./pages/LandingPage.jsx"));
 const Unsubscribe = lazy(() => import("./pages/Unsubscribe.jsx"));
+const NotFound = lazy(() => import("./pages/NotFound.jsx"));
+const Privacy = lazy(() => import("./pages/Privacy.jsx"));
+const Contact = lazy(() => import("./pages/Contact.jsx"));
+
+const TITLES = {"/home": "", "/login": "Sign in", "/signup": "Sign up", "/activate": "Activate",
+    "/forgot-password": "Forgot password", "/reset-password": "Reset password", "/unsubscribe": "Emails",
+    "/dashboard": "Passbook", "/profile": "Profile", "/category": "Categories", "/filter": "Statements",
+    "/about": "About", "/privacy": "Privacy", "/contact": "Contact", "/income": "Passbook", "/expense": "Passbook",
+    "/": ""};
+
+const Title = () => {
+    const {pathname} = useLocation();
+    useEffect(() => {
+        const title = TITLES[pathname] ?? "Page not found";
+        document.title = title ? `${title} · Money Manager` : "Money Manager";
+    }, [pathname]);
+    return null;
+};
 
 // Root: if logged in → dashboard, else → landing page (matches original behaviour)
 const Root = () => {
@@ -38,6 +56,7 @@ const PublicRoute = ({children}) => {
 const App = () => {
     return (
         <BrowserRouter>
+            <Title />
             <Toaster
                 position="top-right"
                 toastOptions={{
@@ -77,6 +96,8 @@ const App = () => {
                 <Route path="/forgot-password" element={<ForgotPassword />} />
                 <Route path="/reset-password" element={<ResetPassword />} />
                 <Route path="/unsubscribe" element={<Unsubscribe />} />
+                <Route path="/privacy" element={<Privacy />} />
+                <Route path="/contact" element={<Contact />} />
 
                 {/* Protected routes */}
                 <Route
@@ -125,7 +146,7 @@ const App = () => {
                 />
 
                 {/* Catch-all */}
-                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                <Route path="*" element={<NotFound />} />
             </Routes>
             </Suspense>
             </ErrorBoundary>

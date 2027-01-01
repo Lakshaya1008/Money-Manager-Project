@@ -14,6 +14,8 @@ const TITLES = {
     "/reset-password": "Reset password",
     "/activate": "Activate your account",
     "/unsubscribe": "Reminder and report emails",
+    "/privacy": "Privacy",
+    "/contact": "Contact",
 };
 
 // Sign-in and account pages: the passbook cover on one side, the form on the other.
@@ -43,10 +45,14 @@ const AuthCover = ({children}) => {
                 </nav>
                 <main className="flex-grow flex items-start sm:items-center justify-center py-4">
                     <div className="panel w-full max-w-md">
-                        <h1 className="panel-head">{TITLES[pathname]}</h1>
+                        <h1 className="panel-head">{TITLES[pathname] ?? "Page not found"}</h1>
                         <div className="p-6 sm:p-8">{children}</div>
                     </div>
                 </main>
+                <footer className="flex justify-center gap-6 text-sm">
+                    <Link to="/privacy" className="text-purple-700 underline py-2">Privacy</Link>
+                    <Link to="/contact" className="text-purple-700 underline py-2">Contact</Link>
+                </footer>
             </div>
         </div>
     );

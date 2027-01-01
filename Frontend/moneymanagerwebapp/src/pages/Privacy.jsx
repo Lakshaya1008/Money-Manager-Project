@@ -1,0 +1,24 @@
+import AuthCover from "../components/AuthCover.jsx";
+
+const PARTS = [
+    ["What is stored", "Your name, email address, categories and the entries you write. Your password is stored only as a one-way hash."],
+    ["Photos", "A profile photo you upload is stored by Cloudinary."],
+    ["Email", "Emails are sent through Brevo. The daily reminder and report are sent only if you turn them on, and each has a link to stop them."],
+    ["Sign-up check", "The sign-up and password forms use Cloudflare Turnstile to keep bots out."],
+    ["Deleting", "Deleted entries are removed from your account."],
+];
+
+const Privacy = () => (
+    <AuthCover>
+        <dl className="space-y-4">
+            {PARTS.map(([term, text]) => (
+                <div key={term}>
+                    <dt className="font-semibold">{term}</dt>
+                    <dd className="text-sm text-gray-700">{text}</dd>
+                </div>
+            ))}
+        </dl>
+    </AuthCover>
+);
+
+export default Privacy;

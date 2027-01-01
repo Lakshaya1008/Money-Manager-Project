@@ -81,6 +81,10 @@ public class ProfileService {
                         .email(email)
                         .password(password)
                         .profileImageUrl(request.profileImageUrl())
+                        // no reminder or report until the owner says which they want
+                        .remindersEnabled(false)
+                        .reportsEnabled(false)
+                        .emailsAsked(false)
                         .build());
             } catch (DataIntegrityViolationException e) {
                 // another sign-up for this address got there first: answer the same, not with a conflict
@@ -335,11 +339,20 @@ public class ProfileService {
         if (profileDTO.getProfileImageUrl() != null) {
             currentProfile.setProfileImageUrl(profileDTO.getProfileImageUrl());
         }
-        if (profileDTO.getEmailsEnabled() != null) {
-            if (profileDTO.getEmailsEnabled() && !currentProfile.isEmailsEnabled()) {
+        Boolean reminders = profileDTO.getRemindersEnabled();
+        Boolean reports = profileDTO.getReportsEnabled();
+        if (reminders != null || reports != null) {
+            if ((Boolean.TRUE.equals(reminders) && !currentProfile.isRemindersEnabled())
+                    || (Boolean.TRUE.equals(reports) && !currentProfile.isReportsEnabled())) {
                 emailService.unblock(currentProfile.getEmail()); // first: if this fails, the setting stays off
             }
-            currentProfile.setEmailsEnabled(profileDTO.getEmailsEnabled());
+            if (reminders != null) {
+                currentProfile.setRemindersEnabled(reminders);
+            }
+            if (reports != null) {
+                currentProfile.setReportsEnabled(reports);
+            }
+            currentProfile.setEmailsAsked(true);
         }
         currentProfile = profileRepository.save(currentProfile);
         return toDTO(currentProfile);
@@ -386,6 +399,9 @@ public class ProfileService {
         response.put("fullName", profile.getFullName());
         response.put("email", profile.getEmail());
         response.put("profileImageUrl", profile.getProfileImageUrl());
+        response.put("remindersEnabled", profile.isRemindersEnabled());
+        response.put("reportsEnabled", profile.isReportsEnabled());
+        response.put("emailsAsked", profile.isEmailsAsked());
         response.put("createdAt", profile.getCreatedAt());
         response.put("updatedAt", profile.getUpdatedAt());
         return response;
@@ -452,7 +468,9 @@ public class ProfileService {
                 .fullName(profileEntity.getFullName())
                 .email(profileEntity.getEmail())
                 .profileImageUrl(profileEntity.getProfileImageUrl())
-                .emailsEnabled(profileEntity.isEmailsEnabled())
+                .remindersEnabled(profileEntity.isRemindersEnabled())
+                .reportsEnabled(profileEntity.isReportsEnabled())
+                .emailsAsked(profileEntity.isEmailsAsked())
                 .createdAt(profileEntity.getCreatedAt())
                 .updatedAt(profileEntity.getUpdatedAt())
                 .build();
