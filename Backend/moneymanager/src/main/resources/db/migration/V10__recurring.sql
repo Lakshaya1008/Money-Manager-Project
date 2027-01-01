@@ -12,6 +12,7 @@ CREATE TABLE recurring_transactions (
     is_paused BOOLEAN NOT NULL DEFAULT FALSE,
     ask_amount BOOLEAN NOT NULL DEFAULT FALSE,
     last_error VARCHAR(255),
+    reminded_for DATE, -- the due date last mailed about
     request_key UUID
 );
 CREATE INDEX idx_recurring_due ON recurring_transactions (next_date);

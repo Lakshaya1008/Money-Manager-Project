@@ -1446,8 +1446,82 @@ class ApiTest {
         notifications.queueBills();
         notifications.sendQueuedEmails();
 
-        verify(emailService, times(1)).sendEmail(eq(EmailKind.REMINDERS), eq(email), org.mockito.ArgumentMatchers.startsWith("Bills due on"),
+        verify(emailService, times(1)).sendEmail(eq(EmailKind.REMINDERS), eq(email), eq("Bills coming up"),
                 org.mockito.ArgumentMatchers.contains("Rent"));
+    }
+
+    private Reply changeInstruction(String token, long id, int day, String extra) throws Exception {
+        JsonNode r = call("GET", "/recurring", token, null).body().get(0);
+        return call("PUT", "/recurring/" + id, token, "{\"name\":\"Rent\",\"type\":\"expense\",\"amount\":900,\"categoryId\":"
+                + r.get("categoryId").asLong() + ",\"accountId\":" + r.get("accountId").asLong() + ",\"dayOfMonth\":" + day + extra + "}");
+    }
+
+    @Test
+    void changingTheDayNeverRecordsAMonthTwice() throws Exception {
+        String token = user();
+        long rent = instruct(token, category(token, "EXPENSE", "Home"), "");
+        LocalDate first = dueSince(rent, 0);
+        recurring.addDue();
+
+        Reply changed = changeInstruction(token, rent, 28, "");
+        recurring.addDue();
+
+        assertEquals(first.plusMonths(1).withDayOfMonth(28).toString(), changed.body().get("nextDate").asString());
+        assertEquals(1, entriesOf(token));
+    }
+
+    @Test
+    void reopeningAnEndedInstructionDoesNotFillInTheTimeBetween() throws Exception {
+        String token = user();
+        long rent = instruct(token, category(token, "EXPENSE", "Home"), "");
+        LocalDate due = dueSince(rent, 6);
+        jdbc.update("UPDATE recurring_transactions SET end_date = ? WHERE id = ?", java.sql.Date.valueOf(due.minusDays(1)), rent);
+
+        // renaming it is fine while it stays ended
+        assertEquals(200, changeInstruction(token, rent, 1, ",\"endDate\":\"" + due.minusDays(1) + "\"").status());
+        Reply reopened = changeInstruction(token, rent, 1, "");
+        recurring.addDue();
+
+        assertTrue(LocalDate.parse(reopened.body().get("nextDate").asString()).isAfter(LocalDate.now(clock)));
+        assertEquals(0, entriesOf(token));
+    }
+
+    @Test
+    void aWaitingBillCannotBePausedAway() throws Exception {
+        String token = user();
+        long bill = instruct(token, category(token, "EXPENSE", "Home"), ",\"askAmount\":true");
+        dueSince(bill, 0);
+
+        assertEquals(400, call("POST", "/recurring/" + bill + "/pause", token, null).status());
+    }
+
+    @Test
+    void aBillAddedLaterOrLeftUnrecordedStillGetsItsReminder() throws Exception {
+        String email = newEmail();
+        String token = newAccount(email);
+        switchEmails(token, true);
+        long spending = category(token, "EXPENSE", "Home");
+        long rent = instruct(token, spending, "");
+        LocalDate soon = LocalDate.now(clock).plusDays(2);
+        jdbc.update("UPDATE recurring_transactions SET next_date = ? WHERE id = ?", java.sql.Date.valueOf(soon), rent);
+        notifications.queueBills();
+        notifications.sendQueuedEmails();
+
+        // a second bill for the same date, and one whose last month was never recorded
+        long water = instruct(token, spending, "");
+        jdbc.update("UPDATE recurring_transactions SET name = 'Water', next_date = ? WHERE id = ?", java.sql.Date.valueOf(soon), water);
+        long power = instruct(token, spending, ",\"askAmount\":true");
+        jdbc.update("UPDATE recurring_transactions SET name = 'Power', day_of_month = ?, next_date = ? WHERE id = ?",
+                soon.getDayOfMonth(), java.sql.Date.valueOf(soon.minusMonths(1).minusDays(7)), power);
+        jdbc.update("DELETE FROM email_jobs WHERE profile_id = ?", idOf(email)); // as on the next day
+        notifications.queueBills();
+        notifications.sendQueuedEmails();
+
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService, times(2)).sendEmail(eq(EmailKind.REMINDERS), eq(email), eq("Bills coming up"), mail.capture());
+        String second = mail.getAllValues().get(1);
+        assertTrue(second.contains("Water") && second.contains("Power"), second);
+        assertFalse(second.contains("Rent"), second);
     }
 
     @Test

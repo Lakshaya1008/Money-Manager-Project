@@ -54,5 +54,7 @@ public class RecurringEntity {
 
     private String lastError;
 
+    private LocalDate remindedFor;
+
     private UUID requestKey;
 }

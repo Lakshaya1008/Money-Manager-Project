@@ -4,6 +4,7 @@ import in.lakshayajain.moneymanager.dto.RecurringDTO;
 import in.lakshayajain.moneymanager.exception.ValidationException;
 import in.lakshayajain.moneymanager.service.ProfileService;
 import in.lakshayajain.moneymanager.service.RecurringService;
+import in.lakshayajain.moneymanager.util.Once;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -38,7 +39,8 @@ public class RecurringController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public RecurringDTO add(@Valid @RequestBody RecurringDTO dto) {
-        return recurring.add(dto, profiles.getCurrentProfile());
+        var me = profiles.getCurrentProfile();
+        return Once.save(dto.requestKey(), () -> recurring.add(dto, me));
     }
 
     @PutMapping("/{id}")

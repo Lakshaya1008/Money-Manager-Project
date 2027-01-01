@@ -25,7 +25,9 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -55,6 +57,38 @@ public class RecurringService {
         YearMonth month = YearMonth.from(from);
         LocalDate here = month.atDay(Math.min(day, month.lengthOfMonth()));
         return here.isBefore(from) ? next(here, day) : here;
+    }
+
+    // Past its last date: nothing more will be written.
+    private static boolean ended(RecurringEntity r) {
+        return r.getEndDate() != null && r.getNextDate().isAfter(r.getEndDate());
+    }
+
+    /** A bill to be mailed about. */
+    public record Bill(Long instructionId, Long profileId, String name, String category, BigDecimal amount,
+                       boolean asks, LocalDate due) {
+    }
+
+    /** Bills due within the given days that have not been mailed about; a profile id of 0 means everyone's. */
+    @Transactional(readOnly = true)
+    public List<Bill> billsComingUp(long profileId, int days) {
+        LocalDate today = today();
+        List<Bill> bills = new ArrayList<>();
+        for (RecurringEntity r : recurring.findBills(profileId)) {
+            // a month that was never recorded stays where it is, but the next one still comes round
+            LocalDate due = r.getNextDate().isBefore(today) ? firstFrom(today, r.getDayOfMonth()) : r.getNextDate();
+            boolean over = r.getEndDate() != null && due.isAfter(r.getEndDate());
+            if (!over && !due.isAfter(today.plusDays(days)) && !due.equals(r.getRemindedFor())) {
+                bills.add(new Bill(r.getId(), r.getProfile().getId(), r.getName(), r.getCategory().getName(),
+                        r.getAmount(), r.isAskAmount(), due));
+            }
+        }
+        return bills;
+    }
+
+    @Transactional
+    public void reminded(List<Bill> bills) {
+        bills.forEach(bill -> recurring.markReminded(bill.instructionId(), bill.due()));
     }
 
     @Transactional(readOnly = true)
@@ -98,8 +132,13 @@ public class RecurringService {
     @Transactional
     public void pause(Long id, boolean paused, ProfileEntity me) {
         RecurringEntity instruction = mine(id, me);
+        // pausing would drop a month that was due before the pause
+        if (paused && instruction.isAskAmount() && !ended(instruction) && !instruction.getNextDate().isAfter(today())) {
+            throw new ValidationException("paused", "Record or skip the waiting month first");
+        }
         if (instruction.isPaused() && !paused && instruction.getNextDate().isBefore(today())) {
             instruction.setNextDate(firstFrom(today(), instruction.getDayOfMonth()));
+            instruction.setLastError(null);
         }
         instruction.setPaused(paused);
     }
@@ -111,13 +150,14 @@ public class RecurringService {
     @Transactional
     public void settle(Long id, LocalDate due, BigDecimal amount, ProfileEntity me) {
         RecurringEntity instruction = mine(id, me);
-        if (!instruction.getNextDate().equals(due) || due.isAfter(today()) || instruction.isPaused()) {
+        if (!instruction.getNextDate().equals(due) || due.isAfter(today()) || instruction.isPaused() || ended(instruction)) {
             throw new ValidationException("dueDate", "That month is already dealt with, or is not due yet");
         }
         if (amount != null) {
             transactions.addDue(instruction, amount, due);
         }
         instruction.setNextDate(next(due, instruction.getDayOfMonth()));
+        instruction.setLastError(null);
     }
 
     /** Runs just after midnight, and when a sleeping server wakes. */
@@ -132,7 +172,7 @@ public class RecurringService {
                 }
             } catch (Exception e) {
                 log.warn("Standing instruction {} failed: {}", id, e.getMessage());
-                tx.executeWithoutResult(s -> recurring.findById(id)
+                tx.executeWithoutResult(s -> recurring.lock(id)
                         .ifPresent(r -> r.setLastError("Could not add this month's entry. It will be tried again.")));
             }
         }
@@ -173,15 +213,34 @@ public class RecurringService {
         instruction.setCategory(category);
         instruction.setAccount(accounts.open(dto.accountId(), me));
         instruction.setAskAmount(Boolean.TRUE.equals(dto.askAmount()));
-        // a new day starts after today, so that saving never adds an entry on the spot
-        if (instruction.getNextDate() == null || instruction.getDayOfMonth() != dto.dayOfMonth()) {
-            instruction.setDayOfMonth(dto.dayOfMonth());
-            instruction.setNextDate(firstFrom(today().plusDays(1), dto.dayOfMonth()));
+        schedule(instruction, dto.dayOfMonth(), dto.endDate());
+    }
+
+    private void schedule(RecurringEntity instruction, int day, LocalDate endDate) {
+        LocalDate before = instruction.getNextDate();
+        boolean isNew = before == null;
+        boolean dayChanged = !isNew && instruction.getDayOfMonth() != day;
+        boolean endChanged = !Objects.equals(instruction.getEndDate(), endDate);
+        boolean reopened = !isNew && ended(instruction) && endChanged;
+        instruction.setDayOfMonth(day);
+        if (isNew || reopened) {
+            // after today, so that saving never adds an entry on the spot, and nothing for the time it had ended
+            instruction.setNextDate(firstFrom(today().plusDays(1), day));
+        } else if (dayChanged) {
+            // the new day applies to the month not yet recorded; if it has passed there, from the month after
+            YearMonth month = YearMonth.from(before);
+            LocalDate moved = month.atDay(Math.min(day, month.lengthOfMonth()));
+            if (moved.isAfter(today())) {
+                instruction.setNextDate(moved);
+            }
         }
-        if (dto.endDate() != null && dto.endDate().isBefore(instruction.getNextDate())) {
+        if ((isNew || dayChanged || endChanged) && endDate != null && endDate.isBefore(instruction.getNextDate())) {
             throw new ValidationException("endDate", "The end date is before the next entry");
         }
-        instruction.setEndDate(dto.endDate());
+        instruction.setEndDate(endDate);
+        if (!instruction.getNextDate().equals(before)) {
+            instruction.setLastError(null);
+        }
     }
 
     private RecurringEntity mine(Long id, ProfileEntity me) {

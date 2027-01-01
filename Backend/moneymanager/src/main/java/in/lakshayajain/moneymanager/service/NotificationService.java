@@ -61,6 +61,7 @@ public class NotificationService {
     private final TransactionService transactionService;
     private final AccountService accountService;
     private final ExcelService excelService;
+    private final RecurringService recurringService;
     private final UnsubscribeTokens unsubscribeTokens;
     private final Clock clock;
 
@@ -86,20 +87,19 @@ public class NotificationService {
         queue(REPORT, LocalDate.now(clock).minusDays(1));
     }
 
-    /** One email for the bills due on a day, up to three days ahead. The job's date is the due date. */
+    /** At most one email a day for each person, about the bills coming up that they have not been told of. */
     @Scheduled(cron = "0 0 9 * * *", zone = TimeConfig.ZONE)
     @SchedulerLock(name = "queueBills")
     public void queueBills() {
-        LocalDate today = LocalDate.now(clock);
-        int added = jdbc.update("""
-                INSERT INTO email_jobs (profile_id, kind, report_date, next_attempt_at)
-                SELECT DISTINCT r.profile_id, ?, r.next_date, CAST(? AS TIMESTAMP)
-                FROM recurring_transactions r JOIN profile p ON p.id = r.profile_id
-                WHERE p.is_active AND p.emails_enabled AND r.type = 'EXPENSE' AND NOT r.is_paused
-                  AND r.next_date BETWEEN ? AND ? AND (r.end_date IS NULL OR r.next_date <= r.end_date)
+        queue(BILL, LocalDate.now(clock), recurringService.billsComingUp(0, BILL_NOTICE_DAYS).stream()
+                .map(RecurringService.Bill::profileId).distinct().toList());
+    }
+
+    private void queue(String kind, LocalDate date, List<Long> profileIds) {
+        profileIds.forEach(id -> jdbc.update("""
+                INSERT INTO email_jobs (profile_id, kind, report_date, next_attempt_at) VALUES (?, ?, ?, ?)
                 ON CONFLICT (profile_id, kind, report_date) DO NOTHING""",
-                BILL, LocalDateTime.now(clock), Date.valueOf(today), Date.valueOf(today.plusDays(BILL_NOTICE_DAYS)));
-        log.info("Queued {} bill reminders", added);
+                id, kind, Date.valueOf(date), LocalDateTime.now(clock)));
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -172,12 +172,13 @@ public class NotificationService {
                 if (job.kind().equals(REMINDER)) {
                     sendReminder(profile);
                 } else if (job.kind().equals(BILL)) {
-                    List<Row> bills = billsDue(profile, job.date());
+                    List<RecurringService.Bill> bills = recurringService.billsComingUp(profile.getId(), BILL_NOTICE_DAYS);
                     if (bills.isEmpty()) { // changed or paused since it was queued
                         finish(job, "SKIPPED");
                         continue;
                     }
-                    sendBills(profile, job.date(), bills);
+                    sendBills(profile, bills);
+                    recurringService.reminded(bills);
                 } else {
                     Map<Long, List<TransactionDTO>> byProfile = loaded.containsKey(job.date())
                             ? loaded.get(job.date())
@@ -246,23 +247,13 @@ public class NotificationService {
                         footer(profile)));
     }
 
-    private List<Row> billsDue(ProfileEntity profile, LocalDate due) {
-        return jdbc.query("""
-                        SELECT r.name, c.name, r.amount, r.ask_amount FROM recurring_transactions r
-                        JOIN tbl_categories c ON c.id = r.category_id
-                        WHERE r.profile_id = ? AND r.type = 'EXPENSE' AND NOT r.is_paused AND r.next_date = ?
-                          AND (r.end_date IS NULL OR r.next_date <= r.end_date) ORDER BY r.id""",
-                (row, i) -> new Row(row.getString(1), row.getString(2) + (row.getBoolean(4) ? ", amount may differ" : ""),
-                        row.getBigDecimal(3)),
-                profile.getId(), Date.valueOf(due));
-    }
-
-    private void sendBills(ProfileEntity profile, LocalDate due, List<Row> bills) {
-        String label = due.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH));
+    private void sendBills(ProfileEntity profile, List<RecurringService.Bill> bills) {
+        DateTimeFormatter day = DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH);
         StringBuilder content = new StringBuilder();
-        table(content, "Due on " + label, bills);
+        table(content, "Due soon", bills.stream().map(b -> new Row(b.name(),
+                b.category() + ", due " + b.due().format(day) + (b.asks() ? ", amount may differ" : ""), b.amount())).toList());
         content.append(EmailLayout.button("Open Money Manager", frontendUrl + "/recurring"));
-        emailService.sendEmail(EmailKind.REMINDERS, profile.getEmail(), "Bills due on " + label,
+        emailService.sendEmail(EmailKind.REMINDERS, profile.getEmail(), "Bills coming up",
                 EmailLayout.page(frontendUrl, profile.getFullName(), "Coming up", content.toString(), footer(profile)));
     }
 
