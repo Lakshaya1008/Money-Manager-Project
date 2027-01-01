@@ -71,6 +71,7 @@ public class ExcelController {
         switch (kind) {
             case "income" -> excelService.writeIncomesToExcel(response.getOutputStream(), entries);
             case "expense" -> excelService.writeExpensesToExcel(response.getOutputStream(), entries);
+            case "transfer" -> excelService.writeTransfersToExcel(response.getOutputStream(), entries);
             default -> excelService.writeFullReportToExcel(response.getOutputStream(), entries);
         }
     }

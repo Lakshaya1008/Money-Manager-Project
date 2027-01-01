@@ -9,6 +9,7 @@ import lombok.Builder;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * One account, as a reply and as a request. A request leaves out what it does not change; an empty
@@ -17,7 +18,9 @@ import java.util.List;
 @Builder
 public record AccountDTO(
         Long id,
-        @Size(max = 100, message = "Name can be at most 100 characters") String name,
+        @Size(max = 100, message = "Name can be at most 100 characters")
+        @Pattern(regexp = "(?!.*([0-9][ -]?){12}).*", message = "Do not type a card or account number here")
+        String name,
         AccountType type,
         @Pattern(regexp = "[0-9]{4}|", message = "Enter only the last 4 digits") String last4,
         BigDecimal openingBalance,
@@ -29,5 +32,6 @@ public record AccountDTO(
         Boolean isDefault,
         Boolean archived,
         Boolean inSafeToSpend,
-        List<PaymentMethodDTO> paymentMethods) {
+        List<PaymentMethodDTO> paymentMethods,
+        UUID requestKey) { // in a request: sent twice, it adds once
 }

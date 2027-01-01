@@ -9,12 +9,10 @@ import {useUser} from "../hooks/useUser.jsx";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {readAgain} from "../util/passbookStore.js";
-import {accountLabel, keyFor} from "../util/passbook.js";
-import {formatMoney} from "../util/util.js";
+import {accountLabel, keyFor, totalOf} from "../util/passbook.js";
+import {errorText, formatMoney} from "../util/util.js";
 
 const KINDS = {CASH: "Cash", BANK: "Bank", WALLET: "Wallet", CARD: "Credit card"};
-const errorText = (error, fallback) => error.response?.data?.message || fallback;
-const sum = (list) => list.reduce((paise, a) => paise + Math.round(a.balance * 100), 0) / 100;
 
 const Field = ({label, children}) => (
     <label className="block mb-3 text-sm font-medium">
@@ -56,8 +54,8 @@ const AccountForm = ({account, onSave}) => {
     const [saving, submit] = useSubmit(() => onSave({
         name, type,
         ...(type !== "CASH" && {last4}),
-        // an unchanged balance is not sent: an entry added meanwhile must not be undone by it
-        ...(balance !== shown && {balance: card ? 0 - Number(balance) : Number(balance)}),
+        // an unchanged or emptied balance is not sent: an entry added meanwhile must not be undone by it
+        ...(balance !== shown && balance !== "" && {balance: card ? 0 - Number(balance) : Number(balance)}),
         ...(card && {creditLimit: Number(limit)}),
     }));
 
@@ -158,18 +156,21 @@ const Accounts = () => {
         }
     };
 
+    // A new thing carries a key, so that saving it again after a lost answer adds it once.
+    const addOnce = async (url, body) => {
+        await axiosConfig.post(url, {...body, requestKey: keyFor(sentKey, [url, body])});
+        sentKey.current = null;
+    };
+
     const saveAccount = (body) => change(() => (open.account
         ? axiosConfig.put(API_ENDPOINTS.ACCOUNT(open.account.id), body)
-        : axiosConfig.post(API_ENDPOINTS.ACCOUNTS, body)), "Could not save the account");
+        : addOnce(API_ENDPOINTS.ACCOUNTS, body)), "Could not save the account");
 
-    const move = (body) => change(async () => {
-        await axiosConfig.post(API_ENDPOINTS.TRANSACTIONS, {...body, requestKey: keyFor(sentKey, body)});
-        sentKey.current = null;
-    }, "Could not move the money");
+    const move = (body) => change(() => addOnce(API_ENDPOINTS.TRANSACTIONS, body), "Could not move the money");
 
     const listed = accounts?.filter((a) => !a.archived || Number(a.balance) !== 0) ?? [];
-    const have = sum(listed.filter((a) => a.type !== "CARD"));
-    const owe = 0 - sum(listed.filter((a) => a.type === "CARD"));
+    const have = totalOf(listed.filter((a) => a.type !== "CARD"), "balance");
+    const owe = 0 - totalOf(listed.filter((a) => a.type === "CARD"), "balance");
     const link = "underline text-purple-700 cursor-pointer py-1";
 
     return (
@@ -215,7 +216,7 @@ const Accounts = () => {
                                         </p>
                                     </div>
                                     {a.creditLimit > 0 && <p className="text-sm text-gray-600">Limit ₹{formatMoney(a.creditLimit)}</p>}
-                                    {a.paymentMethods.length > 0 && (
+                                    {a.paymentMethods?.length > 0 && (
                                         <ul className="text-sm text-gray-700">
                                             {a.paymentMethods.map((m) => (
                                                 <li key={m.id} className="flex items-center justify-between gap-2">
@@ -228,18 +229,21 @@ const Accounts = () => {
                                     )}
                                     {!a.archived && (
                                         <div className="flex flex-wrap gap-x-4 text-sm">
-                                            <button type="button" className={link} onClick={() => setOpen({kind: "account", account: a})}>Edit</button>
+                                            <button type="button" className={link} aria-label={`Edit ${a.name}`}
+                                                    onClick={() => setOpen({kind: "account", account: a})}>Edit</button>
                                             {(a.type === "BANK" || a.type === "WALLET") && (
-                                                <button type="button" className={link} onClick={() => setOpen({kind: "pay", account: a})}>
+                                                <button type="button" className={link} onClick={() => setOpen({kind: "pay", account: a})}
+                                                        aria-label={`${a.type === "BANK" ? "Add card or UPI" : "Add UPI"} to ${a.name}`}>
                                                     {a.type === "BANK" ? "Add card or UPI" : "Add UPI"}
                                                 </button>
                                             )}
                                             {!a.isDefault && <>
-                                                <button type="button" className={link}
+                                                <button type="button" className={link} aria-label={`Make ${a.name} default`}
                                                         onClick={() => change(() => axiosConfig.post(API_ENDPOINTS.ACCOUNT_DEFAULT(a.id)), "Could not change the default")}>
                                                     Make default
                                                 </button>
-                                                <button type="button" className={link} onClick={() => setOpen({kind: "close", account: a})}>Close</button>
+                                                <button type="button" className={link} aria-label={`Close ${a.name}`}
+                                                        onClick={() => setOpen({kind: "close", account: a})}>Close</button>
                                             </>}
                                         </div>
                                     )}
@@ -254,7 +258,7 @@ const Accounts = () => {
                 </Modal>
                 <Modal isOpen={open?.kind === "pay"} onClose={() => setOpen(null)} title="Add card or UPI">
                     {open?.kind === "pay" && <PaymentForm account={open.account} onSave={(body) => change(
-                        () => axiosConfig.post(API_ENDPOINTS.PAYMENT_METHODS(open.account.id), body), "Could not add it")}/>}
+                        () => addOnce(API_ENDPOINTS.PAYMENT_METHODS(open.account.id), body), "Could not add it")}/>}
                 </Modal>
                 <Modal isOpen={open?.kind === "move"} onClose={() => setOpen(null)} title="Transfer">
                     {open?.kind === "move" && <Slip accounts={accounts} categories={{}} startType="transfer" onSave={move}/>}

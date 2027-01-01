@@ -71,6 +71,12 @@ public class AccountService {
 
     @Transactional
     public AccountDTO add(AccountDTO dto, ProfileEntity me) {
+        if (dto.requestKey() != null) { // a retry of a save that got through
+            var done = accounts.findByProfileIdAndRequestKey(me.getId(), dto.requestKey());
+            if (done.isPresent()) {
+                return list(me.getId()).stream().filter(a -> a.id().equals(done.get().getId())).findFirst().orElseThrow();
+            }
+        }
         if (dto.type() == null) {
             throw new ValidationException("type", "Type is required: cash, bank, wallet or card");
         }
@@ -80,7 +86,7 @@ public class AccountService {
         if (accounts.countByProfileId(me.getId()) >= MAX_ACCOUNTS) {
             throw new ValidationException("name", "You have reached the limit of " + MAX_ACCOUNTS + " accounts");
         }
-        AccountEntity account = AccountEntity.builder().profile(me).type(dto.type()).build();
+        AccountEntity account = AccountEntity.builder().profile(me).type(dto.type()).requestKey(dto.requestKey()).build();
         apply(account, dto, BigDecimal.ZERO);
         return toDTO(accounts.save(account), BigDecimal.ZERO, List.of());
     }
@@ -97,11 +103,16 @@ public class AccountService {
     /** An account with entries is closed, so that they stay; an unused one is removed. */
     @Transactional
     public void close(Long id, ProfileEntity me) {
+        accounts.lock(me.getId(), List.of(id)); // closing and choosing the default wait for each other
         AccountEntity account = open(id, me);
         if (account.isDefault()) {
             throw new ValidationException("account", "Make another account the default first");
         }
-        if (sums(me.getId()).containsKey(id)) {
+        Map<Long, BigDecimal> sums = sums(me.getId());
+        if (account.getOpeningBalance().add(sums.getOrDefault(id, BigDecimal.ZERO)).signum() != 0) {
+            throw new ValidationException("account", "Move its money out, or set its balance to 0, before closing it");
+        }
+        if (sums.containsKey(id)) {
             account.setArchived(true);
         } else {
             accounts.delete(account);
@@ -110,6 +121,7 @@ public class AccountService {
 
     @Transactional
     public void makeDefault(Long id, ProfileEntity me) {
+        accounts.lock(me.getId(), List.of(id));
         AccountEntity account = open(id, me);
         accounts.findByProfileIdAndIsDefaultTrue(me.getId()).ifPresent(old -> old.setDefault(false));
         accounts.flush(); // only one row may be the default, even for a moment
@@ -119,6 +131,12 @@ public class AccountService {
     @Transactional
     public PaymentMethodDTO addPaymentMethod(Long accountId, PaymentMethodDTO dto, ProfileEntity me) {
         AccountEntity account = open(accountId, me);
+        if (dto.requestKey() != null) {
+            var done = paymentMethods.findByAccountIdAndRequestKey(accountId, dto.requestKey());
+            if (done.isPresent()) {
+                return toDTO(done.get());
+            }
+        }
         boolean fits = account.getType() == AccountType.BANK
                 || (account.getType() == AccountType.WALLET && dto.type() == PaymentMethodType.UPI);
         if (!fits) {
@@ -128,7 +146,7 @@ public class AccountService {
             throw new ValidationException("type", "An account can have " + MAX_PAYMENT_METHODS + " cards and UPI IDs");
         }
         return toDTO(paymentMethods.save(PaymentMethodEntity.builder().account(account).type(dto.type())
-                .label(dto.label().trim()).last4(blankToNull(dto.last4())).build()));
+                .label(dto.label().trim()).last4(blankToNull(dto.last4())).requestKey(dto.requestKey()).build()));
     }
 
     @Transactional
@@ -173,13 +191,13 @@ public class AccountService {
     }
 
     private static PaymentMethodDTO toDTO(PaymentMethodEntity m) {
-        return new PaymentMethodDTO(m.getId(), m.getType(), m.getLabel(), m.getLast4());
+        return new PaymentMethodDTO(m.getId(), m.getType(), m.getLabel(), m.getLast4(), m.getRequestKey());
     }
 
     private static AccountDTO toDTO(AccountEntity a, BigDecimal sum, List<PaymentMethodDTO> methods) {
         return AccountDTO.builder().id(a.getId()).name(a.getName()).type(a.getType()).last4(a.getLast4())
                 .openingBalance(a.getOpeningBalance()).balance(a.getOpeningBalance().add(sum))
                 .creditLimit(a.getCreditLimit()).isDefault(a.isDefault()).archived(a.isArchived())
-                .inSafeToSpend(a.isInSafeToSpend()).paymentMethods(methods).build();
+                .inSafeToSpend(a.isInSafeToSpend()).paymentMethods(methods).requestKey(a.getRequestKey()).build();
     }
 }

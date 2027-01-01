@@ -41,7 +41,7 @@ public class ExcelService {
     private static final int MAX_WIDTH = 60;
     private static final int DATE_WIDTH = 14; // "03 Apr 2026", otherwise shown as ########
     private static final int AMOUNT_WIDTH = 18;
-    private static final int TOTAL_LABEL_WIDTH = 16; // "Overall balance" in bold
+    private static final int TOTAL_LABEL_WIDTH = 20; // "Income less expense" in bold
 
     private static final int HEADER_ROW = 1; // the row above holds the stamp
     private static final int STAMP_SIZE = 48; // pixels, square
@@ -62,6 +62,11 @@ public class ExcelService {
 
     public void writeExpensesToExcel(OutputStream httpStream, List<TransactionDTO> expenses) throws IOException {
         write(httpStream, "Expenses", expenses.stream().map(ExcelService::entry).toList(), false);
+    }
+
+    /** Money moved between accounts: it is neither earned nor spent, and the category says from where to where. */
+    public void writeTransfersToExcel(OutputStream httpStream, List<TransactionDTO> transfers) throws IOException {
+        write(httpStream, "Transfers", transfers.stream().map(ExcelService::entry).toList(), false);
     }
 
     /** Every kind on one sheet. Transfers are listed, and the totals add only income and expense. */
@@ -194,7 +199,7 @@ public class ExcelService {
         String types = "B" + first + ":B" + last;
         total(sheet, styles, row, column, "All income", "ROUND(SUMIF(" + types + ",\"Income\"," + amounts + "),2)", income);
         total(sheet, styles, row + 1, column, "All expense", "ROUND(SUMIF(" + types + ",\"Expense\"," + amounts + "),2)", expense);
-        total(sheet, styles, row + 2, column, "Overall balance", "ROUND(" + letter + (row + 1) + "-" + letter + (row + 2) + ",2)", round(income - expense));
+        total(sheet, styles, row + 2, column, "Income less expense", "ROUND(" + letter + (row + 1) + "-" + letter + (row + 2) + ",2)", round(income - expense));
     }
 
     private static double sum(List<Entry> entries, String type) {

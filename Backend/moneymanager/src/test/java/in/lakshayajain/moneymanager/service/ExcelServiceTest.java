@@ -53,7 +53,7 @@ class ExcelServiceTest {
             // stamp row, header, two entries, then all income, all expense and overall balance after an empty row
             assertEquals(7, sheet.getPhysicalNumberOfRows());
             assertEquals("S.No", sheet.getRow(1).getCell(0).getStringCellValue());
-            assertEquals("Overall balance", sheet.getRow(7).getCell(3).getStringCellValue());
+            assertEquals("Income less expense", sheet.getRow(7).getCell(3).getStringCellValue());
             assertEquals(3500.0, sheet.getRow(7).getCell(4).getNumericCellValue());
             // newest first
             assertEquals("Expense", sheet.getRow(2).getCell(1).getStringCellValue());

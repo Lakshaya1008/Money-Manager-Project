@@ -1197,6 +1197,10 @@ class ApiTest {
                 "{\"type\":\"DEBIT_CARD\",\"label\":\"Card\",\"last4\":\"4111111111111111\"}").status());
         assertEquals(400, call("POST", "/accounts/" + cash(token) + "/payment-methods", token,
                 "{\"type\":\"UPI\",\"label\":\"me@upi\"}").status());
+        // nor in a name
+        assertEquals(400, call("POST", "/accounts", token, "{\"name\":\"4111 1111 1111 1111\",\"type\":\"CARD\"}").status());
+        assertEquals(400, call("POST", "/accounts/" + bank + "/payment-methods", token,
+                "{\"type\":\"DEBIT_CARD\",\"label\":\"4111-1111-1111-1111\"}").status());
     }
 
     @Test
@@ -1225,13 +1229,16 @@ class ApiTest {
         assertEquals("0.00", balance(token, card));
         assertEquals("3800.00", balance(token, bank));
         assertEquals(1, call("POST", "/filter", token, "{\"type\":\"expense\"}").body().size());
+        // and the transfer says where it went, for the downloads
+        assertEquals("HDFC to SBI card",
+                call("POST", "/filter", token, "{\"type\":\"transfer\"}").body().get(0).get("categoryName").asString());
     }
 
     @Test
     void closingAnAccountKeepsItsEntriesWhichCanStillBeEdited() throws Exception {
         String token = user();
         long spending = category(token, "EXPENSE", "Snacks");
-        long used = openAccount(token, "{\"name\":\"Old\",\"type\":\"WALLET\"}");
+        long used = openAccount(token, "{\"name\":\"Old\",\"type\":\"WALLET\",\"balance\":5}");
         long unused = openAccount(token, "{\"name\":\"Spare\",\"type\":\"WALLET\"}");
         long entry = expense(token, spending, "5", null, ",\"accountId\":" + used).body().get("id").asLong();
 
@@ -1275,6 +1282,30 @@ class ApiTest {
         assertEquals(404, call("DELETE", "/payment-methods/" + card, mine, null).status());
         long spending = category(mine, "EXPENSE", "Snacks");
         assertEquals(400, expense(mine, spending, "5", null, ",\"paymentMethodId\":" + card).status());
+    }
+
+    @Test
+    void addingTheSameAccountOrCardTwiceMakesOne() throws Exception {
+        String token = user();
+        String account = "{\"name\":\"ICICI\",\"type\":\"BANK\",\"balance\":10000,\"requestKey\":\"" + UUID.randomUUID() + "\"}";
+        long bank = openAccount(token, account);
+        assertEquals(bank, openAccount(token, account));
+        String upi = "{\"type\":\"UPI\",\"label\":\"GPay\",\"requestKey\":\"" + UUID.randomUUID() + "\"}";
+        call("POST", "/accounts/" + bank + "/payment-methods", token, upi);
+        call("POST", "/accounts/" + bank + "/payment-methods", token, upi);
+
+        assertEquals(2, call("GET", "/accounts", token, null).body().size()); // Cash and ICICI
+        assertEquals(1, accountOf(token, bank).get("paymentMethods").size());
+    }
+
+    @Test
+    void anAccountWithMoneyInItCannotBeClosed() throws Exception {
+        String token = user();
+        long bank = openAccount(token, "{\"name\":\"Spare\",\"type\":\"BANK\",\"balance\":7000}");
+
+        assertEquals(400, call("DELETE", "/accounts/" + bank, token, null).status());
+        assertEquals(204, call("PUT", "/accounts/" + bank, token, "{\"balance\":0}").status());
+        assertEquals(204, call("DELETE", "/accounts/" + bank, token, null).status());
     }
 
     @Test

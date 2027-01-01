@@ -11,7 +11,7 @@ import Slip from "../components/Slip.jsx";
 import axiosConfig, {renew} from "../util/axiosConfig.jsx";
 import {sessionEnded} from "../util/session.js";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
-import {formatMoney} from "../util/util.js";
+import {errorText, formatMoney} from "../util/util.js";
 import {NEW_OTHER, chooseHead, isOther, keyFor, openingOf, parseLine, passbookRows, sameEntry, sources} from "../util/passbook.js";
 import {hiddenKeys, hide, sendDelete, unhide, watchHidden} from "../util/deletes.js";
 import {keep, readPassbook, recall, signedInId} from "../util/passbookStore.js";
@@ -19,7 +19,6 @@ import {useUser} from "../hooks/useUser.jsx";
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const deleteUrl = (e) => API_ENDPOINTS.TRANSACTION(e.id);
-const errorText = (error, fallback) => error.response?.data?.message || fallback;
 // the account with this id is still the one signed in
 const signedInAs = (id) => signedInId() === id && !!localStorage.getItem("token");
 

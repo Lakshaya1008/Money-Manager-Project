@@ -166,7 +166,7 @@ export function passbookRows(entries, accounts, tab) {
                 // a transfer has no head: where it went takes that place, and it is money in for the receiving tab
                 ...(t.type === "transfer" && {
                     categoryName: `${names.get(t.accountId)} to ${names.get(t.toAccountId)}`,
-                    incoming: t.toAccountId === tab,
+                    incoming: effect(t, ids) > 0,
                 }),
             };
         }).reverse();
@@ -202,7 +202,7 @@ export const accountLabel = (a) => (a.last4 ? `${a.name} ••${a.last4}` : a.n
 export function sources(accounts, keep) {
     return accounts.filter((a) => !a.archived || a.id === keep).flatMap((a) => [
         {value: `${a.id}:0`, accountId: a.id, paymentMethodId: 0, label: accountLabel(a)},
-        ...a.paymentMethods.map((m) => ({value: `${a.id}:${m.id}`, accountId: a.id, paymentMethodId: m.id,
+        ...(a.paymentMethods ?? []).map((m) => ({value: `${a.id}:${m.id}`, accountId: a.id, paymentMethodId: m.id,
             label: `${a.name} · ${accountLabel({name: m.label, last4: m.last4})}`})),
     ]);
 }
@@ -213,3 +213,6 @@ export function keyFor(ref, body) {
     if (ref.current?.json !== json) ref.current = {json, key: crypto.randomUUID()};
     return ref.current.key;
 }
+
+// Adds up money in paise, so that no rounding creeps in.
+export const totalOf = (list, field = "amount") => list.reduce((paise, x) => paise + Math.round(x[field] * 100), 0) / 100;

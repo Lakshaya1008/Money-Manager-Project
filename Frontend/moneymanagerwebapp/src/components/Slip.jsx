@@ -50,7 +50,8 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
     const [saving, setSaving] = useState(false);
 
     const moving = type === "transfer";
-    const from = sources(accounts, entry?.accountId);
+    // a transfer leaves an account, not one of its cards
+    const from = sources(accounts, entry?.accountId).filter((s) => !moving || !s.paymentMethodId);
     const picked = from.find((s) => s.value === source);
     const heads = moving ? [] : categories[type];
     const plain = amount.replaceAll(",", "").trim();
@@ -60,6 +61,7 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
         e.preventDefault();
         if (!valid) return toast.error("Enter an amount above zero, with up to 2 decimal places");
         if (!name.trim()) return toast.error("Give the entry a name");
+        if (date > [todayInputValue(), day].sort()[1]) return toast.error("The date cannot be in the future");
         if (!picked) return toast.error("Pick an account");
         if (moving && (!to || to === picked.accountId)) return toast.error("Pick two different accounts");
         if (!moving && !heads.some((c) => c.id === categoryId)) return toast.error("Pick a category");
@@ -84,7 +86,10 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
     return (
         <form onSubmit={submit} noValidate>
             {/* without categories, as on the Accounts page, only a transfer can be written */}
-            {!entry && categories.expense && <Chips legend="Kind" name="kind" options={KINDS} value={type} onChange={setType}/>}
+            {!entry && categories.expense && <Chips legend="Kind" name="kind" options={KINDS} value={type} onChange={(kind) => {
+                setType(kind);
+                if (kind === "transfer") setSource((s) => `${s.split(":")[0]}:0`);
+            }}/>}
             <label htmlFor="slip-amount" className="block text-sm font-medium mb-1">Amount</label>
             <input id="slip-amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
                    autoComplete="off" placeholder="0.00" className="field w-full text-xl"/>
@@ -93,7 +98,7 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
             <input id="slip-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={255}
                    className="field w-full mb-4"/>
             <Chips legend={moving ? "From" : type === "income" ? "Received in" : "Paid from"} name="source"
-                   options={(moving ? from.filter((s) => !s.paymentMethodId) : from).map((s) => [s.value, s.label])}
+                   options={from.map((s) => [s.value, s.label])}
                    value={source} onChange={setSource}/>
             {moving
                 ? <Chips legend="To" name="to" options={pickable(entry?.toAccountId)} value={to} onChange={setTo}/>

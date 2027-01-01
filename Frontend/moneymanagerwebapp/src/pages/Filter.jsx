@@ -6,13 +6,11 @@ import axiosConfig from "../util/axiosConfig.jsx";
 import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
 import { formatDate, formatMoney } from "../util/util.js";
-import { passbookRows, statementRows } from "../util/passbook.js";
+import { passbookRows, statementRows, totalOf as sum } from "../util/passbook.js";
 import { readEntries } from "../util/passbookStore.js";
 import { hiddenKeys, watchHidden } from "../util/deletes.js";
 import Book from "../components/Book.jsx";
 import { saveReport } from "../util/saveReport.js";
-
-const sum = (list) => list.reduce((paise, t) => paise + Math.round(t.amount * 100), 0) / 100;
 
 // The full report's dates as the server reads them: whole days.
 const fullReport = ({ startDate, endDate, keyword, account }) => ({
@@ -24,6 +22,7 @@ const fullReport = ({ startDate, endDate, keyword, account }) => ({
 
 // what the page opens on
 const FIRST = {type: "income", keyword: "", sortField: "date", sortOrder: "desc"};
+const PAGE_SIZE = 100;
 const financialYear = (start) => [new Date(start, 3, 1), new Date(start + 1, 2, 31)];
 
 const Filter = () => {
@@ -31,6 +30,7 @@ const Filter = () => {
     const [type, setType] = useState("income");
     const [account, setAccount] = useState(0); // 0 for all
     const [applied, setApplied] = useState(FIRST);
+    const [limit, setLimit] = useState(PAGE_SIZE); // how many of the results are on screen
     const [startDate, setStartDate] = useState("");
     const [endDate, setEndDate] = useState("");
     const [keyword, setKeyword] = useState("");
@@ -53,6 +53,7 @@ const Filter = () => {
         try {
             setBook(await readEntries());
             setApplied(filters);
+            setLimit(PAGE_SIZE);
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to fetch transactions");
         } finally {
@@ -144,6 +145,7 @@ const Filter = () => {
         return applied.type === "all" ? found : found.filter((t) => t.type === applied.type);
     }, [book, hidden, applied]);
     const total = sum(entries);
+    const onScreen = entries.slice(0, limit);
     const SIGNS = {income: "+", expense: "-", transfer: ""};
     const signed = (amount) => `${SIGNS[applied.type] ?? ""}₹${formatMoney(amount)}`;
     // The amount column is as wide as its longest figure, so none breaks or spills out. Names give up the room.
@@ -244,7 +246,7 @@ const Filter = () => {
                             )}
                         </div>
                         {!loading && entries.length === 0 && <p className="p-4 text-gray-600">Nothing matches these filters</p>}
-                        {showAll && entries.length > 0 && <Book rows={entries} className="border-0" />}
+                        {showAll && entries.length > 0 && <Book rows={onScreen} className="border-0" />}
                         {!showAll && entries.length > 0 && (
                             <table className="w-full table-fixed">
                                 <thead className="text-[13px] text-left">
@@ -257,7 +259,7 @@ const Filter = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="dot uppercase">
-                                    {entries.map((t) => (
+                                    {onScreen.map((t) => (
                                         <tr key={t.id} className="border-b border-[#C9D8E6]">
                                             <td className="px-4 py-3 text-sm whitespace-nowrap hidden sm:table-cell">{formatDate(t.date)}</td>
                                             <td className="px-4 py-3 truncate">{t.name}
@@ -279,6 +281,12 @@ const Filter = () => {
                             </p>
                         ))}
                         {loading && <p className="p-4 text-gray-600">Loading entries…</p>}
+                        {entries.length > limit && (
+                            <button type="button" className="w-full min-h-12 text-purple-700 underline cursor-pointer"
+                                    onClick={() => setLimit((n) => n + PAGE_SIZE)}>
+                                Show more
+                            </button>
+                        )}
                     </section>
 
                         <section className="panel">
@@ -286,7 +294,7 @@ const Filter = () => {
                             <ul className="text-sm">
                                 {[["income", "This month's income", () => download("income")],
                                     ["expense", "This month's expenses", () => download("expense")],
-                                    ["full", "Full report, with the dates and search above",
+                                    ["full", "Full report of all accounts, with the dates and search above",
                                         () => downloadFull("full", {startDate, endDate, keyword})]].map(([kind, name, start]) => (
                                     <li key={kind} aria-live="polite" className="flex flex-wrap items-center justify-end gap-x-2 px-4 min-h-12 border-b last:border-b-0 border-[#C9D8E6]">
                                         <span className="grow">{name}</span>

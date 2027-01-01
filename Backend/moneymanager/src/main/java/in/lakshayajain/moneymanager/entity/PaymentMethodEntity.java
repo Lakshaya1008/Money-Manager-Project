@@ -3,6 +3,8 @@ package in.lakshayajain.moneymanager.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.util.UUID;
+
 /** A debit card or UPI ID that spends from an account. Only the last 4 digits of a number are ever kept. */
 @Entity
 @Table(name = "payment_methods")
@@ -28,4 +30,6 @@ public class PaymentMethodEntity {
     private String label;
 
     private String last4;
+
+    private UUID requestKey;
 }

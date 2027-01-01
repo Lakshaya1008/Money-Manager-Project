@@ -190,6 +190,9 @@ console.log("passbook check ok");
 // a transfer says where it went, and is money in on the receiving account's tab
 const [sent] = passbookRows([...moves], accounts, 2);
 assert.equal(sent.categoryName, `${accounts[1].name} to ${accounts[0].name}`);
+// paying a card bill from cash takes money out; paying the other way brings it in
+const [billed] = passbookRows([{id: 9, type: "transfer", accountId: 3, toAccountId: 1, amount: 5, date: "2026-01-01"}], accounts);
+assert.equal(billed.incoming, true);
 // an open account and its cards can be picked; a closed one only for an entry already on it
 const wallet = [{id: 1, name: "HDFC", last4: "1234", paymentMethods: [{id: 7, label: "Debit card", last4: "8890"}]},
     {id: 2, name: "Old", archived: true, paymentMethods: []}];
