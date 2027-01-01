@@ -10,7 +10,7 @@ class ErrorBoundary extends Component {
         return {failed: true};
     }
 
-    // Going somewhere else, usually with the Back button, tries again.
+    // Going somewhere else, usually with the Back button, leaves the error screen.
     componentDidUpdate(previousProps, previousState) {
         if (this.state.failed && previousState.failed && previousProps.resetKey !== this.props.resetKey) {
             this.setState({failed: false});

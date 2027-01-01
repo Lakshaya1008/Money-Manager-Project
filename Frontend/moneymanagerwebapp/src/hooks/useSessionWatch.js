@@ -10,7 +10,8 @@ export const useSessionWatch = () => {
 
     useEffect(() => {
         const check = () => {
-            if (token && sessionEnded(token)) expireSession();
+            // judged by the saved token, or a newer sign-in from another tab would be signed out with the old one
+            if (token && sessionEnded(localStorage.getItem("token") ?? token)) expireSession();
         };
         check();
         document.addEventListener("visibilitychange", check);
