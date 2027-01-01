@@ -55,8 +55,16 @@ Money Manager is a personal income and expense tracker. You sign up, activate th
 
 ## 📸 Screenshots
 
-| Home | Sign in |
+The signed-in pages show sample entries.
+
+| Passbook | Charts |
 |---|---|
+| ![Passbook with the running balance](screenshots/passbook.png) | ![Spending by category chart](screenshots/charts.png) |
+| **Statements, all entries** | **Passbook on a phone** |
+| ![Statements page showing all entries](screenshots/all-entries.png) | <img src="screenshots/phone-passbook.png" alt="Passbook on a phone" width="260"> |
+| **Profile** | **About** |
+| ![Profile page as a passbook account page](screenshots/profile.png) | ![About page](screenshots/about.png) |
+| **Home** | **Sign in** |
 | ![Home page with the example passbook](screenshots/home.png) | ![Sign in page](screenshots/sign-in.png) |
 | **Create an account** | **Forgot password** |
 | ![Create an account page](screenshots/sign-up.png) | ![Forgot password page](screenshots/forgot-password.png) |
