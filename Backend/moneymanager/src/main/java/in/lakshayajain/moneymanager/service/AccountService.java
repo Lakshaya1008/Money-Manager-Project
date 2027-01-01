@@ -85,19 +85,29 @@ public class AccountService {
             return null;
         }
         LocalDate today = LocalDate.now(clock);
-        LocalDate statement = RecurringService.firstFrom(today.minusMonths(1), card.getStatementDay());
-        if (!statement.isBefore(today)) { // the 31st, on a short month's last day
-            YearMonth before = YearMonth.from(statement).minusMonths(1);
-            statement = before.atDay(Math.min(card.getStatementDay(), before.lengthOfMonth()));
-        }
+        LocalDate statement = lastStatement(today, card.getStatementDay());
         Object[] sums = accounts.statementSums(card.getId(), DateRange.day(statement).end(), DateRange.day(today).end())
                 .get(0);
         // a card's balance is below zero by what is owed
         BigDecimal owed = card.getOpeningBalance().add((BigDecimal) sums[0]).negate();
-        BigDecimal unpaid = owed.subtract((BigDecimal) sums[1]).max(BigDecimal.ZERO);
-        boolean current = card.getMinimumDueOn() != null && card.getMinimumDueOn().isAfter(statement);
+        BigDecimal paid = (BigDecimal) sums[1];
+        BigDecimal unpaid = owed.subtract(paid).max(BigDecimal.ZERO);
+        // typed on the statement day it is the new statement's; what is left of it is never more than the bill
+        BigDecimal minimum = card.getMinimumDue() == null || card.getMinimumDueOn().isBefore(statement) ? null
+                : card.getMinimumDue().subtract(paid).min(unpaid);
         return new CardBillDTO(statement, RecurringService.firstFrom(statement.plusDays(1), card.getDueDay()), unpaid,
-                current ? card.getMinimumDue() : null);
+                minimum != null && minimum.signum() > 0 ? minimum : null);
+    }
+
+    // the latest statement day that has ended; a day past a month's end means its last day
+    static LocalDate lastStatement(LocalDate today, int day) {
+        YearMonth month = YearMonth.from(today);
+        LocalDate statement = month.atDay(Math.min(day, month.lengthOfMonth()));
+        if (statement.isBefore(today)) {
+            return statement;
+        }
+        YearMonth before = month.minusMonths(1);
+        return before.atDay(Math.min(day, before.lengthOfMonth()));
     }
 
     /** Card bills due within the given days that have not been mailed about; a profile id of 0 means everyone's. */

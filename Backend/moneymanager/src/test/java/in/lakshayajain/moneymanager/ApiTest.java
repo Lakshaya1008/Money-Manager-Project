@@ -1613,13 +1613,13 @@ class ApiTest {
         expense(token, spending, "5000", today.minusDays(3).toString(), ",\"accountId\":" + card);
         expense(token, spending, "700", today.toString(), ",\"accountId\":" + card); // for the next bill
         transfer(token, cash(token), card, "2000", "");
-        assertEquals(204, call("PUT", "/accounts/" + card, token, "{\"minimumDue\":250}").status());
+        assertEquals(204, call("PUT", "/accounts/" + card, token, "{\"minimumDue\":2250}").status());
 
         JsonNode bill = call("GET", "/accounts", token, null).body().valueStream()
                 .filter(a -> a.get("id").asLong() == card).findFirst().orElseThrow().get("bill");
         assertEquals(3000, bill.get("unpaid").asInt()); // 5,000 less the 2,000 paid
         assertEquals(today.plusDays(5).toString(), bill.get("dueDate").asString());
-        assertEquals(250, bill.get("minimumDue").asInt());
+        assertEquals(250, bill.get("minimumDue").asInt()); // 2,250 less the 2,000 already paid
 
         JsonNode forecast = call("GET", "/insights/cash-flow?days=7", token, null).body();
         assertEquals(23000, forecast.get("today").asInt());

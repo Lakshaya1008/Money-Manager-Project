@@ -17,14 +17,15 @@ const Forecast = ({changed}) => {
         let current = true;
         setFailed(false);
         axiosConfig.get(API_ENDPOINTS.CASH_FLOW, {params: {days: length}})
-            .then(({data}) => current && setResult(data))
+            .then(({data}) => current && setResult({...data, length}))
             .catch(() => current && (setResult(null), setFailed(true)));
         return () => {
             current = false;
         };
     }, [length, changed]);
 
-    const lowest = result && lowestOf(result.days);
+    // figures for another length are not shown under the button just pressed
+    const lowest = result?.length === length && lowestOf(result.days);
     return (
         <section className="panel tabular-nums">
             <div className="panel-head py-1">

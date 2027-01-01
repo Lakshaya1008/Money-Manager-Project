@@ -27,7 +27,7 @@ const AccountForm = ({account, onSave}) => {
     const [limit, setLimit] = useState(account?.creditLimit ? String(account.creditLimit) : "");
     const [spendable, setSpendable] = useState(account?.inSafeToSpend ?? true);
     // the minimum of an older statement is not shown, and only a changed box is sent
-    const opened = [String(account?.statementDay ?? ""), String(account?.dueDay ?? ""), String(account?.bill?.minimumDue ?? "")];
+    const opened = [String(account?.statementDay ?? ""), String(account?.dueDay ?? ""), String(account?.bill?.minimumDue ? account.minimumDue : "")];
     const [statementDay, setStatementDay] = useState(opened[0]);
     const [dueDay, setDueDay] = useState(opened[1]);
     const [minimumDue, setMinimumDue] = useState(opened[2]);
@@ -80,6 +80,7 @@ const AccountForm = ({account, onSave}) => {
                             </Field>
                         ))}
                     </div>
+                    <p className="text-xs text-gray-600 -mt-2 mb-3">What you owe today counts as the last bill. Add newer purchases as entries.</p>
                     <Field label="Minimum due on the last statement (optional)">
                         <input type="number" step="0.01" min="0" value={minimumDue} onChange={(e) => setMinimumDue(e.target.value)}
                                className="field w-full"/>
