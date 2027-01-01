@@ -6,7 +6,8 @@ import Modal from "../components/Modal.jsx";
 import Book from "../components/Book.jsx";
 import PageTurn from "../components/PageTurn.jsx";
 import SaveStamp from "../components/SaveStamp.jsx";
-import {Charts, Totals} from "../components/Summary.jsx";
+import {Budgets, Charts, Totals} from "../components/Summary.jsx";
+import SafeToSpend from "../components/SafeToSpend.jsx";
 import Slip from "../components/Slip.jsx";
 import axiosConfig, {renew} from "../util/axiosConfig.jsx";
 import {sessionEnded} from "../util/session.js";
@@ -199,8 +200,10 @@ const Passbook = () => {
             <main className="py-5 pb-36 lg:pb-24">
                 <h1 className="text-2xl font-semibold mb-4">Passbook</h1>
                 <div className="grid gap-4 min-[1400px]:grid-cols-[minmax(0,1fr)_360px] min-[1400px]:grid-rows-[auto_1fr] items-start">
-                {data && <div className="min-[1400px]:col-start-2 min-[1400px]:row-start-1">
+                {data && <div className="grid gap-4 min-[1400px]:col-start-2 min-[1400px]:row-start-1">
+                    <SafeToSpend entries={data.entries} deleted={hidden} />
                     <Totals rows={shown} balance={shown[0]?.balance ?? openingOf(data.accounts, tab)} />
+                    <Budgets rows={all} heads={data.categories.expense} />
                     <a href="#charts" className="inline-block py-2 text-sm underline text-purple-700 min-[1400px]:hidden">Charts</a>
                 </div>}
                 <div className="min-w-0 min-[1400px]:col-start-1 min-[1400px]:row-start-1 min-[1400px]:row-span-2">

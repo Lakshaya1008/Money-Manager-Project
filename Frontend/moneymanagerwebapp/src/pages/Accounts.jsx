@@ -24,12 +24,13 @@ const AccountForm = ({account, onSave}) => {
     const [last4, setLast4] = useState(account?.last4 ?? "");
     const [balance, setBalance] = useState(shown);
     const [limit, setLimit] = useState(account?.creditLimit ? String(account.creditLimit) : "");
+    const [spendable, setSpendable] = useState(account?.inSafeToSpend ?? true);
     const [saving, submit] = useSubmit(() => onSave({
         name, type,
         ...(type !== "CASH" && {last4}),
         // an unchanged or emptied balance is not sent: an entry added meanwhile must not be undone by it
         ...(balance !== shown && balance !== "" && {balance: card ? 0 - Number(balance) : Number(balance)}),
-        ...(card && {creditLimit: Number(limit)}),
+        ...(card ? {creditLimit: Number(limit)} : {inSafeToSpend: spendable}),
     }));
 
     return (
@@ -59,6 +60,13 @@ const AccountForm = ({account, onSave}) => {
                     <input type="number" step="0.01" min="0" value={limit} onChange={(e) => setLimit(e.target.value)}
                            className="field w-full"/>
                 </Field>
+            )}
+            {!card && (
+                <label className="flex items-center gap-2 mb-3 text-sm">
+                    <input type="checkbox" checked={spendable} onChange={(e) => setSpendable(e.target.checked)}
+                           className="w-5 h-5 accent-[#1D4E89] shrink-0"/>
+                    Count this money in safe to spend (untick for savings)
+                </label>
             )}
             <Save saving={saving}/>
         </form>

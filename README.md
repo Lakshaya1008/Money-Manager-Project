@@ -343,6 +343,7 @@ The rest (token lifetime, separate sender addresses, unsubscribe webhook, Turnst
 | `PUT`, `DELETE` | `/recurring/{id}` | Change future entries, or delete (past entries stay) |
 | `POST` | `/recurring/{id}/pause`, `/resume` | Stop for now, or start again |
 | `POST` | `/recurring/{id}/confirm`, `/skip` | Record or skip a bill that asks for its amount |
+| `GET` | `/insights/safe-to-spend` | What can be spent today, with every part of the sum |
 | `POST` | `/transactions` | Add income, an expense or a transfer; a `requestKey` sent twice saves once |
 | `PUT`, `DELETE` | `/transactions/{id}` | Edit or delete an entry |
 | `POST` | `/filter` | Search entries, in pages |

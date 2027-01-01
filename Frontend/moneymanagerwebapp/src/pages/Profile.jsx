@@ -8,6 +8,7 @@ import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
 import { LoaderCircle, User, Lock } from "lucide-react";
 import { useNavigate } from "react-router";
+import PropTypes from "prop-types";
 import Logo from "../components/Logo.jsx";
 import PageTurn from "../components/PageTurn.jsx";
 import { accountNumber } from "../util/passbook.js";
@@ -15,6 +16,27 @@ import ProfilePhotoSelector from "../components/ProfilePhotoSelector.jsx";
 import uploadProfileImage from "../util/uploadProfileImage.js";
 import { formatDate } from "../util/util.js";
 import { EMAIL_CHOICES } from "../util/emailChoices.js";
+import { Field, Save, useSubmit } from "../components/Form.jsx";
+
+const PaydayForm = ({ user, onSave }) => {
+    const [payday, setPayday] = useState(user?.payday ? String(user.payday) : "");
+    const [savings, setSavings] = useState(user?.monthlySavingsTarget ? String(user.monthlySavingsTarget) : "");
+    const [saving, submit] = useSubmit(() => onSave({ payday: Number(payday), monthlySavingsTarget: Number(savings) }));
+    return (
+        <form onSubmit={submit}>
+            <Field label="Payday: the day of the month your pay arrives">
+                <input type="number" min="1" max="31" step="1" value={payday} onChange={(e) => setPayday(e.target.value)}
+                       placeholder="Not set" className="field w-full" />
+            </Field>
+            <Field label="Savings to keep aside each month">
+                <input type="number" min="0" step="0.01" value={savings} onChange={(e) => setSavings(e.target.value)}
+                       placeholder="0.00" className="field w-full" />
+            </Field>
+            <Save saving={saving} />
+        </form>
+    );
+};
+PaydayForm.propTypes = { user: PropTypes.object, onSave: PropTypes.func.isRequired };
 
 const Profile = () => {
     useUser();
@@ -35,13 +57,24 @@ const Profile = () => {
         }
     };
 
+    const savePayday = async (body) => {
+        try {
+            const response = await axiosConfig.put(API_ENDPOINTS.UPDATE_PROFILE, body);
+            updateUser({ ...user, ...response.data });
+            toast.success("Saved");
+            closeModal();
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Failed to save");
+        }
+    };
+
     useEffect(() => {
         axiosConfig.get(API_ENDPOINTS.GET_USER_INFO)
             .then((response) => updateUser(response.data))
             .catch(() => {});
     }, [updateUser]);
 
-    const [modal, setModal] = useState(null); // null | "photo" | "name" | "password"
+    const [modal, setModal] = useState(null); // null | "photo" | "name" | "password" | "payday"
     const closeModal = () => setModal(null);
 
     // ── Photo ──────────────────────────────────────────────────────────────
@@ -181,6 +214,7 @@ const Profile = () => {
                         <h2 className="panel-head">Settings</h2>
                         {[["Name", "How it shows in your passbook", "Edit name", openNameModal],
                             ["Password", "Changing it signs out your other devices", "Change password", openPasswordModal],
+                            ["Payday and savings", user?.payday ? `Pay arrives on day ${user.payday}` : "Needed for safe to spend", "Set", () => setModal("payday")],
                             ["Sign out", "Of this device", "Sign out", () => { clearUser(); navigate("/login"); }]].map(([title, note, action, run]) => (
                             <div key={title} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 border-b border-[#C9D8E6]">
                                 <div><p className="font-semibold">{title}</p><p className="text-sm text-gray-600">{note}</p></div>
@@ -199,6 +233,12 @@ const Profile = () => {
                     </section>
                 </div>
             </div>
+
+            {modal === "payday" && (
+                <Modal isOpen title="Payday and savings" onClose={closeModal}>
+                    <PaydayForm user={user} onSave={savePayday} />
+                </Modal>
+            )}
 
             {/* Modal: Change photo */}
             {modal === "photo" && (

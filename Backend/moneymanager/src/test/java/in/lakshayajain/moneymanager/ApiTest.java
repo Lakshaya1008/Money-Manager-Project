@@ -1525,6 +1525,46 @@ class ApiTest {
     }
 
     @Test
+    void safeToSpendCountsBillsAndSavingsButNotCards() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Home");
+        assertTrue(call("GET", "/insights/safe-to-spend", token, null).body().get("payday").isNull());
+        int payday = LocalDate.now(clock).plusDays(10).getDayOfMonth();
+        assertEquals(200, call("PUT", "/profile", token, "{\"payday\":" + payday + ",\"monthlySavingsTarget\":5000}").status());
+        assertEquals(204, call("PUT", "/accounts/" + cash(token), token, "{\"balance\":25000}").status());
+        long savings = openAccount(token, "{\"name\":\"Savings\",\"type\":\"BANK\",\"inSafeToSpend\":false}");
+        openAccount(token, "{\"name\":\"Card\",\"type\":\"CARD\",\"balance\":-900}");
+        transfer(token, cash(token), savings, "2000", "");
+        long bill = instruct(token, spending, "");
+        jdbc.update("UPDATE recurring_transactions SET next_date = ? WHERE id = ?",
+                java.sql.Date.valueOf(LocalDate.now(clock).plusDays(1)), bill);
+        expense(token, spending, "300", null);
+
+        JsonNode result = call("GET", "/insights/safe-to-spend", token, null).body();
+
+        assertEquals(10, result.get("days").asInt());
+        assertEquals(22700, result.get("money").asInt()); // not the savings, not the card
+        assertEquals(900, result.get("bills").asInt());
+        assertEquals(3000, result.get("keep").asInt()); // 2,000 of the 5,000 is already put away
+        assertEquals(300, result.get("spentToday").asInt());
+        assertEquals(1910, result.get("perDay").asInt()); // (23,000 - 900 - 3,000) / 10
+        assertEquals(1610, result.get("leftToday").asInt());
+    }
+
+    @Test
+    void aSpendingCategoryCanHaveAMonthlyLimit() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Snacks");
+
+        assertEquals(200, call("PUT", "/categories/" + spending, token, "{\"monthlyLimit\":1500}").status());
+        assertEquals(1500, call("GET", "/categories/EXPENSE", token, null).body().valueStream()
+                .filter(c -> c.get("id").asLong() == spending).findFirst().orElseThrow().get("monthlyLimit").asInt());
+        assertEquals(400, call("PUT", "/categories/" + spending, token, "{\"monthlyLimit\":-1}").status());
+        assertTrue(call("PUT", "/categories/" + spending, token, "{\"monthlyLimit\":0}").body().get("monthlyLimit").isNull());
+        assertEquals(400, call("PUT", "/profile", token, "{\"payday\":32}").status());
+    }
+
+    @Test
     void aSearchCanBeSortedByAmount() throws Exception {
         String token = user();
         long spending = category(token, "EXPENSE", "Snacks");

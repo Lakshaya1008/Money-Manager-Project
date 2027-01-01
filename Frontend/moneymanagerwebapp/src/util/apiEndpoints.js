@@ -34,6 +34,7 @@ export const API_ENDPOINTS = {
     PAYMENT_METHOD:  (id) => `${BASE_URL}/payment-methods/${id}`,
 
     // ─── Standing instructions ──────────────────────────────────────
+    SAFE_TO_SPEND: `${BASE_URL}/insights/safe-to-spend`,
     RECURRING:     `${BASE_URL}/recurring`,
     RECURRING_ONE: (id) => `${BASE_URL}/recurring/${id}`,
 

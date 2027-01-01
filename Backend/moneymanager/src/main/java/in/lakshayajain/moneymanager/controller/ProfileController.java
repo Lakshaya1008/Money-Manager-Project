@@ -97,7 +97,7 @@ public class ProfileController {
     }
 
     @PutMapping("/profile")
-    public ResponseEntity<ProfileDTO> updateProfile(@RequestBody ProfileDTO profileDTO) {
+    public ResponseEntity<ProfileDTO> updateProfile(@Valid @RequestBody ProfileDTO profileDTO) {
         return ResponseEntity.ok(profileService.updateProfile(profileDTO));
     }
 

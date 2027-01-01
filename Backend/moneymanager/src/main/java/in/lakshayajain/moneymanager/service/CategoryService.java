@@ -1,5 +1,6 @@
 package in.lakshayajain.moneymanager.service;
 
+import java.math.BigDecimal;
 import in.lakshayajain.moneymanager.dto.CategoryDTO;
 import in.lakshayajain.moneymanager.entity.CategoryEntity;
 import in.lakshayajain.moneymanager.entity.CategoryType;
@@ -91,6 +92,7 @@ public class CategoryService {
 
         if (dto.getName() != null) existing.setName(dto.getName());
         if (dto.getIcon() != null) existing.setIcon(dto.getIcon());
+        if (dto.getMonthlyLimit() != null) existing.setMonthlyLimit(limit(dto.getMonthlyLimit(), existing.getType()));
 
         existing = categoryRepository.save(existing);
         return toDTO(existing);
@@ -116,12 +118,18 @@ public class CategoryService {
 
     // ─── Helper methods ───────────────────────────────────────────────────────
 
+    private static BigDecimal limit(BigDecimal asked, CategoryType type) {
+        return asked == null || asked.signum() == 0 || type != CategoryType.EXPENSE ? null : asked;
+    }
+
     private CategoryEntity toEntity(CategoryDTO dto, ProfileEntity profile) {
+        CategoryType type = CategoryType.valueOf(dto.getType().toUpperCase());
         return CategoryEntity.builder()
+                .monthlyLimit(limit(dto.getMonthlyLimit(), type))
                 .name(dto.getName())
                 .icon(dto.getIcon())
                 .profile(profile)
-                .type(CategoryType.valueOf(dto.getType().toUpperCase()))
+                .type(type)
                 .build();
     }
 
@@ -131,6 +139,7 @@ public class CategoryService {
                 .profileId(entity.getProfile() != null ? entity.getProfile().getId() : null)
                 .name(entity.getName())
                 .icon(entity.getIcon())
+                .monthlyLimit(entity.getMonthlyLimit())
                 .type(entity.getType() != null ? entity.getType().name() : null)
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())

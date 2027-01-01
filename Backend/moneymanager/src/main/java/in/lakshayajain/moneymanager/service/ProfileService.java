@@ -343,6 +343,12 @@ public class ProfileService {
         if (profileDTO.getProfileImageUrl() != null) {
             currentProfile.setProfileImageUrl(profileDTO.getProfileImageUrl());
         }
+        if (profileDTO.getPayday() != null) {
+            currentProfile.setPayday(profileDTO.getPayday() == 0 ? null : profileDTO.getPayday());
+        }
+        if (profileDTO.getMonthlySavingsTarget() != null) {
+            currentProfile.setMonthlySavingsTarget(profileDTO.getMonthlySavingsTarget());
+        }
         Boolean both = profileDTO.getEmailsEnabled();
         Boolean reminders = profileDTO.getRemindersEnabled() != null ? profileDTO.getRemindersEnabled() : both;
         Boolean reports = profileDTO.getReportsEnabled() != null ? profileDTO.getReportsEnabled() : both;
@@ -486,6 +492,8 @@ public class ProfileService {
                 .remindersEnabled(profileEntity.isRemindersEnabled())
                 .reportsEnabled(profileEntity.isReportsEnabled())
                 .emailsAsked(profileEntity.isEmailsAsked())
+                .payday(profileEntity.getPayday())
+                .monthlySavingsTarget(profileEntity.getMonthlySavingsTarget())
                 .createdAt(profileEntity.getCreatedAt())
                 .updatedAt(profileEntity.getUpdatedAt())
                 .build();

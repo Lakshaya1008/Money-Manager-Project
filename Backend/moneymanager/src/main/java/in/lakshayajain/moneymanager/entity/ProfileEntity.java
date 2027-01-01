@@ -5,6 +5,7 @@ import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -62,6 +63,11 @@ public class ProfileEntity {
     @Builder.Default
     @Column(name = "emails_asked", nullable = false)
     private boolean emailsAsked = true;
+
+    /** Day of the month pay arrives, if told. */
+    private Integer payday;
+
+    private BigDecimal monthlySavingsTarget;
 
     @Column(name = "activation_token")
     private String activationToken;

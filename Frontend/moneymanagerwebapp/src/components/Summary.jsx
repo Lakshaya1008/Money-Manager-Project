@@ -52,6 +52,39 @@ export const Totals = ({rows, balance}) => {
     );
 };
 
+// This month against each spending limit, from the same entries the list shows.
+export const Budgets = ({rows, heads}) => {
+    const month = todayInputValue().slice(0, 7);
+    const limited = heads.filter((h) => h.monthlyLimit > 0);
+    if (!limited.length) return null;
+    return (
+        <div className="panel tabular-nums">
+            <h2 className="panel-head text-sm">Limits this month</h2>
+            <ul>
+                {limited.map((h) => {
+                    const spent = totalOf(rows.filter((r) => r.type === "expense" && r.categoryId === h.id && r.date.startsWith(month)));
+                    const left = totalOf([{amount: h.monthlyLimit}, {amount: -spent}]);
+                    const near = spent >= h.monthlyLimit * 0.8;
+                    return (
+                        <li key={h.id} className="px-4 py-2 border-b last:border-b-0 border-[#C9D8E6]">
+                            <div className="flex justify-between gap-3 text-sm">
+                                <span className="min-w-0 truncate">{h.name}</span>
+                                <span className={near ? "text-[#8A1C1C] font-semibold" : "text-gray-600"}>
+                                    {left < 0 ? `over by ₹${formatMoney(-left)}` : `₹${formatMoney(left)} left`}
+                                    {near && left >= 0 && ", nearly used"}
+                                </span>
+                            </div>
+                            <progress aria-label={`${h.name}: ₹${formatMoney(spent)} of ₹${formatMoney(h.monthlyLimit)}`}
+                                      value={Math.min(spent, h.monthlyLimit)} max={h.monthlyLimit}
+                                      className={`block w-full h-2 ${near ? "accent-[#8A1C1C]" : "accent-[#1D4E89]"}`} />
+                        </li>
+                    );
+                })}
+            </ul>
+        </div>
+    );
+};
+
 export const Charts = ({rows}) => {
     const [income, expense] = split(rows);
     const month = todayInputValue().slice(0, 7);
