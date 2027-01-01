@@ -25,7 +25,13 @@ public class ProfileDTO {
     private String password;
 
     private String profileImageUrl;
+    private Boolean remindersEnabled;
+    private Boolean reportsEnabled;
+
+    // The single switch a page opened before this release still sends: it means both.
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private Boolean emailsEnabled;
+    private Boolean emailsAsked;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }
