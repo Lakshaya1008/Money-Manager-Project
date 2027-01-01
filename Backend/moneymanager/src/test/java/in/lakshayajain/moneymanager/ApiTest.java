@@ -94,6 +94,7 @@ class ApiTest {
     void clearSignUpLimit() {
         rateLimiter.resetPrefix("register-ip:");
         rateLimiter.resetPrefix("mail-");
+        rateLimiter.resetPrefix("login-ip:");
     }
 
     record Reply(int status, JsonNode body) {
@@ -831,6 +832,117 @@ class ApiTest {
         assertTrue(answered.body().get("emailsAsked").asBoolean());
         assertTrue(call("GET", "/profile", token, null).body().get("emailsAsked").asBoolean());
         verify(emailService, times(0)).unblock(any());
+    }
+
+    /** The refresh cookie a reply set, as a browser would send it back. */
+    private static String cookieOf(HttpResponse<String> response) {
+        return response.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
+    }
+
+    private HttpResponse<String> post(String path, String cookie, String body) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0" + path))
+                .header("Content-Type", "application/json")
+                .POST(body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+        if (cookie != null) {
+            request.header("Cookie", cookie);
+        }
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> signIn(String email, String password) throws Exception {
+        return post("/login", null, "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}");
+    }
+
+    private String accessTokenOf(HttpResponse<String> response) {
+        return json.readTree(response.body()).get("token").asString();
+    }
+
+    @Test
+    void theRefreshCookieIsHiddenFromScriptsAndOtherSites() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+
+        String cookie = signIn(email, "secret123").headers().firstValue("set-cookie").orElseThrow();
+
+        for (String part : List.of("HttpOnly", "Secure", "SameSite=Strict", "Path=/api/v1.0", "Max-Age=2592000")) {
+            assertTrue(cookie.contains(part), cookie);
+        }
+        String claims = new String(java.util.Base64.getUrlDecoder().decode(accessTokenOf(signIn(email, "secret123")).split("\\.")[1]));
+        JsonNode times = json.readTree(claims);
+        assertEquals(15 * 60, times.get("exp").asLong() - times.get("iat").asLong());
+    }
+
+    @Test
+    void aRefreshTokenWorksOnce() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String first = cookieOf(signIn(email, "secret123"));
+
+        HttpResponse<String> renewed = post("/refresh", first, null);
+
+        assertEquals(200, renewed.statusCode());
+        assertEquals(200, call("GET", "/profile", accessTokenOf(renewed), null).status());
+        assertEquals(401, post("/refresh", first, null).statusCode());
+        assertEquals(200, post("/refresh", cookieOf(renewed), null).statusCode());
+        assertEquals(401, post("/refresh", null, null).statusCode());
+        assertEquals(401, post("/refresh", "refresh=made-up", null).statusCode());
+    }
+
+    @Test
+    void signingOutEndsTheRefreshToken() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String cookie = cookieOf(signIn(email, "secret123"));
+
+        HttpResponse<String> out = post("/logout", cookie, null);
+
+        assertEquals(204, out.statusCode());
+        assertTrue(out.headers().firstValue("set-cookie").orElseThrow().contains("Max-Age=0"));
+        assertEquals(401, post("/refresh", cookie, null).statusCode());
+    }
+
+    @Test
+    void anExpiredRefreshTokenIsRefused() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String cookie = cookieOf(signIn(email, "secret123"));
+        jdbc.update("UPDATE refresh_tokens SET expires_at = LOCALTIMESTAMP - INTERVAL '1 day' WHERE profile_id = ?", idOf(email));
+
+        assertEquals(401, post("/refresh", cookie, null).statusCode());
+    }
+
+    @Test
+    void changingThePasswordEndsOtherSignInsAndKeepsThisOne() throws Exception {
+        String email = newEmail();
+        String token = newAccount(email);
+        String other = cookieOf(signIn(email, "secret123"));
+
+        HttpRequest change = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0/profile/change-password"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"oldPassword\":\"secret123\",\"newPassword\":\"different123\"}"))
+                .build();
+        HttpResponse<String> changed = client.send(change, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(401, post("/refresh", other, null).statusCode());
+        assertEquals(200, post("/refresh", cookieOf(changed), null).statusCode());
+    }
+
+    @Test
+    void resettingThePasswordEndsEverySignIn() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String cookie = cookieOf(signIn(email, "secret123"));
+        call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService, timeout(5000)).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
+        var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)").matcher(mail.getValue());
+        assertTrue(link.find());
+
+        assertEquals(200, call("POST", "/reset-password", null,
+                "{\"token\":\"" + link.group(1) + "\",\"newPassword\":\"newsecret123\"}").status());
+
+        assertEquals(401, post("/refresh", cookie, null).statusCode());
     }
 
     Reply switchEmails(String token, boolean on) throws Exception {

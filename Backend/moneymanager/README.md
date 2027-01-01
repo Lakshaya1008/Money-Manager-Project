@@ -221,7 +221,7 @@ The API runs at `http://localhost:8081/api/v1.0`. Without a Brevo key or SMTP se
 | `JPA_DDL_AUTO` | ❌ | `validate` | Hibernate schema mode — use `validate` in production |
 | **JWT** ||||
 | `JWT_SECRET` | ✅ | — | Signing secret (min 32 chars). Generate: `openssl rand -base64 32` |
-| `JWT_EXPIRATION_HOURS` | ❌ | `10` | Token validity in hours |
+| `JWT_EXPIRATION_MINUTES` | ❌ | `15` | Access token validity; the refresh cookie lasts 30 days |
 | **Email — Brevo HTTP API** ||||
 | `BREVO_API_KEY` | For email | — | Brevo API key (`xkeysib-...`) from your Brevo dashboard |
 | `BREVO_SENDER_EMAIL` | For email | — | Verified sender email in Brevo |
@@ -259,7 +259,9 @@ The API runs at `http://localhost:8081/api/v1.0`. Without a Brevo key or SMTP se
 | `POST` | `/register` | Register a new account |
 | `POST` | `/activate` | Activate with `{token, password}` from the email link |
 | `POST` | `/resend-activation` | Send a new activation link |
-| `POST` | `/login` | Sign in and receive a JWT |
+| `POST` | `/login` | Sign in and receive a JWT and the refresh cookie |
+| `POST` | `/refresh` | New JWT and refresh cookie, from the cookie |
+| `POST` | `/logout` | End this browser's refresh cookie |
 | `POST` | `/forgot-password` | Send a password reset email |
 | `POST` | `/reset-password` | Reset the password with `{token, newPassword}` |
 | `POST` | `/unsubscribe` | Turn reminder and report emails off with `{token}` from an email |

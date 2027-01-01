@@ -26,13 +26,11 @@ import in.lakshayajain.moneymanager.exception.AuthenticationException;
 import in.lakshayajain.moneymanager.exception.BaseException;
 import in.lakshayajain.moneymanager.security.AppUser;
 import in.lakshayajain.moneymanager.security.RateLimiter;
+import in.lakshayajain.moneymanager.security.RefreshTokens;
+import in.lakshayajain.moneymanager.util.Hashes;
 import org.springframework.http.HttpStatus;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -55,6 +53,11 @@ public class ProfileService {
     private final RateLimiter rateLimiter;
     private final CategoryRepository categoryRepository;
     private final UnsubscribeTokens unsubscribeTokens;
+    private final RefreshTokens refreshTokens;
+
+    /** What a signed-in browser is given: the answer body, and the token for its cookie. */
+    public record Session(Map<String, Object> body, String refreshToken) {
+    }
 
     private final Executor mail = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -200,7 +203,7 @@ public class ProfileService {
                 return;
             }
             String token = UUID.randomUUID().toString();
-            profile.setResetPasswordToken(sha256(token));
+            profile.setResetPasswordToken(Hashes.sha256(token));
             profile.setResetPasswordTokenExpiry(LocalDateTime.now().plusHours(1));
             try {
                 profileRepository.save(profile);
@@ -222,7 +225,7 @@ public class ProfileService {
             throw new ValidationException("token", "Reset token is required");
         }
         requireNewPassword(newPassword);
-        ProfileEntity profile = profileRepository.findByResetPasswordToken(sha256(token))
+        ProfileEntity profile = profileRepository.findByResetPasswordToken(Hashes.sha256(token))
                 .orElseThrow(() -> new ValidationException("token", "Invalid or expired reset link. Please request a new one."));
         if (profile.getResetPasswordTokenExpiry() == null ||
                 LocalDateTime.now().isAfter(profile.getResetPasswordTokenExpiry())) {
@@ -261,8 +264,8 @@ public class ProfileService {
         return toDTO(currentProfile);
     }
 
-    /** Signs out every other session and returns a new token for this one. */
-    public String changePassword(String oldPassword, String newPassword) {
+    /** Signs out every other session and returns new tokens for this one. */
+    public Session changePassword(String oldPassword, String newPassword) {
         if (oldPassword == null || oldPassword.trim().isEmpty()) {
             throw new ValidationException("oldPassword", "Current password is required");
         }
@@ -280,8 +283,8 @@ public class ProfileService {
         // a reset link asked for earlier stops working too
         profile.setResetPasswordToken(null);
         profile.setResetPasswordTokenExpiry(null);
-        profileRepository.save(profile);
-        return jwtUtil.generateToken(profile.getEmail(), profile.getTokenVersion());
+        profile = profileRepository.save(profile);
+        return session(profile);
     }
 
     /** The password is asked for so that opening the link cannot activate an account somebody else set up. */
@@ -370,7 +373,7 @@ public class ProfileService {
                 .ifPresent(profile -> profileRepository.turnEmailsOff(profile.getId()));
     }
 
-    public Map<String, Object> authenticateAndGenerateToken(AuthDTO authDTO, String ip) {
+    public Session authenticateAndGenerateToken(AuthDTO authDTO, String ip) {
         String email = requireEmail(authDTO.getEmail());
         if (authDTO.getPassword() == null || authDTO.getPassword().trim().isEmpty()) {
             throw new ValidationException("password", "Password is required");
@@ -392,9 +395,25 @@ public class ProfileService {
         }
         rateLimiter.reset(attemptKey);
         rateLimiter.reset("login-email:" + email);
+        return session(profile);
+    }
 
+    /** Swaps a refresh token for a new access token and a new refresh token. */
+    @Transactional
+    public Session refresh(String token) {
+        ProfileEntity profile = refreshTokens.use(token)
+                .flatMap(profileRepository::findById)
+                .orElseThrow(() -> new AuthenticationException("Please sign in again"));
+        return session(profile);
+    }
+
+    public void signOut(String token) {
+        refreshTokens.forget(token);
+    }
+
+    private Session session(ProfileEntity profile) {
         Map<String, Object> response = new LinkedHashMap<>();
-        response.put("token", jwtUtil.generateToken(email, profile.getTokenVersion()));
+        response.put("token", jwtUtil.generateToken(profile.getEmail(), profile.getTokenVersion()));
         response.put("id", profile.getId());
         response.put("fullName", profile.getFullName());
         response.put("email", profile.getEmail());
@@ -404,7 +423,7 @@ public class ProfileService {
         response.put("emailsAsked", profile.isEmailsAsked());
         response.put("createdAt", profile.getCreatedAt());
         response.put("updatedAt", profile.getUpdatedAt());
-        return response;
+        return new Session(response, refreshTokens.issue(profile));
     }
 
     private void createDefaultCategories(ProfileEntity profile) {
@@ -451,15 +470,6 @@ public class ProfileService {
     public static BaseException dailyLimitReached() {
         return new BaseException("Daily email limit reached. Please try again tomorrow.",
                 HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_ATTEMPTS");
-    }
-
-    private static String sha256(String value) {
-        try {
-            return HexFormat.of().formatHex(
-                    MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     public ProfileDTO toDTO(ProfileEntity profileEntity) {

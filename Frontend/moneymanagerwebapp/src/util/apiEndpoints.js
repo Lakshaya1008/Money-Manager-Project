@@ -4,6 +4,7 @@ export const API_ENDPOINTS = {
     // ─── Auth (public) ──────────────────────────────────────────────
     REGISTER:           `${BASE_URL}/register`,
     LOGIN:              `${BASE_URL}/login`,
+    LOGOUT:             `${BASE_URL}/logout`,
     ACTIVATE:           `${BASE_URL}/activate`,
     FORGOT_PASSWORD:    `${BASE_URL}/forgot-password`,
     RESET_PASSWORD:     `${BASE_URL}/reset-password`,

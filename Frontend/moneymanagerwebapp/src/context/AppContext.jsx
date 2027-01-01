@@ -1,21 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import PropTypes from "prop-types";
-import {sessionEnded} from "../util/session.js";
+import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AppContext = createContext(null);
 
 export const AppContextProvider = ({ children }) => {
-    // Read first: a sign-in that has run out is dropped before any page takes it for one.
-    const [token, setToken] = useState(() => {
-        const saved = localStorage.getItem("token");
-        if (saved && sessionEnded(saved)) {
-            localStorage.removeItem("token");
-            localStorage.removeItem("user");
-            return null;
-        }
-        return saved || null;
-    });
+    // A run-out access token still counts: the first request renews it from the refresh cookie.
+    const [token, setToken] = useState(() => localStorage.getItem("token"));
 
     const [user, setUser] = useState(() => {
         const stored = localStorage.getItem("user");
@@ -60,6 +52,9 @@ export const AppContextProvider = ({ children }) => {
         setToken(null);
         localStorage.removeItem("user");
         localStorage.removeItem("token");
+        // After any renewal under way, so that the cookie it sets is the one ended. keepalive: the tab may close.
+        navigator.locks.request("renew", () =>
+            fetch(API_ENDPOINTS.LOGOUT, {method: "POST", credentials: "include", keepalive: true}).catch(() => {}));
     }, []);
 
     // The server refused the sign-in on a page that stays put (see axiosConfig).
