@@ -109,8 +109,8 @@ public class CategoryService {
         } catch (DataIntegrityViolationException e) {
             throw new ValidationException("categoryId",
                     "Cannot delete category '" + existing.getName()
-                            + "' because it has linked income or expense records. "
-                            + "Please delete those records first.");
+                            + "' because it has linked income or expense records, or a standing instruction uses it. "
+                            + "Please change or delete those first.");
         }
     }
 

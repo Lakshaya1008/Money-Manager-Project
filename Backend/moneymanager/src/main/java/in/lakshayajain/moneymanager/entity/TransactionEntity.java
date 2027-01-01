@@ -10,6 +10,7 @@ import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +51,13 @@ public class TransactionEntity {
 
     /** The debit card or UPI ID used, if one was picked. */
     private Long paymentMethodId;
+
+    /** Set when a standing instruction added it, with the date that instruction was for. */
+    @Column(updatable = false)
+    private Long recurringId;
+
+    @Column(updatable = false)
+    private LocalDate dueDate;
 
     @Column(updatable = false)
     @CreationTimestamp

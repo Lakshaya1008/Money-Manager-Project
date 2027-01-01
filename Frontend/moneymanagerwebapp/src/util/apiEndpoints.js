@@ -33,6 +33,10 @@ export const API_ENDPOINTS = {
     PAYMENT_METHODS: (accountId) => `${BASE_URL}/accounts/${accountId}/payment-methods`,
     PAYMENT_METHOD:  (id) => `${BASE_URL}/payment-methods/${id}`,
 
+    // ─── Standing instructions ──────────────────────────────────────
+    RECURRING:     `${BASE_URL}/recurring`,
+    RECURRING_ONE: (id) => `${BASE_URL}/recurring/${id}`,
+
     // ─── Filter ─────────────────────────────────────────────────────
     APPLY_FILTERS: `${BASE_URL}/filter`,
 

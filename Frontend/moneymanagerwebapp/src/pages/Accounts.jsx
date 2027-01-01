@@ -5,6 +5,7 @@ import Dashboard from "../components/Dashboard.jsx";
 import Modal from "../components/Modal.jsx";
 import DeleteAlert from "../components/DeleteAlert.jsx";
 import Slip from "../components/Slip.jsx";
+import {Field, Save, useSubmit} from "../components/Form.jsx";
 import {useUser} from "../hooks/useUser.jsx";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
@@ -13,34 +14,6 @@ import {accountLabel, keyFor, totalOf} from "../util/passbook.js";
 import {errorText, formatMoney} from "../util/util.js";
 
 const KINDS = {CASH: "Cash", BANK: "Bank", WALLET: "Wallet", CARD: "Credit card"};
-
-const Field = ({label, children}) => (
-    <label className="block mb-3 text-sm font-medium">
-        {label}
-        <span className="block mt-1 font-normal">{children}</span>
-    </label>
-);
-Field.propTypes = {label: PropTypes.string.isRequired, children: PropTypes.node.isRequired};
-
-const Save = ({saving}) => (
-    <div className="flex justify-end">
-        <button type="submit" disabled={saving} className="add-btn px-6 disabled:opacity-60">{saving ? "Saving…" : "Save"}</button>
-    </div>
-);
-Save.propTypes = {saving: PropTypes.bool};
-
-// Runs a form's save once at a time.
-const useSubmit = (send) => {
-    const [saving, setSaving] = useState(false);
-    const submit = async (e) => {
-        e.preventDefault();
-        if (saving) return;
-        setSaving(true);
-        await send();
-        setSaving(false);
-    };
-    return [saving, submit];
-};
 
 const AccountForm = ({account, onSave}) => {
     const [type, setType] = useState(account?.type ?? "BANK");

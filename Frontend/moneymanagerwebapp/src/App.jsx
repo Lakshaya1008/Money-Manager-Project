@@ -16,6 +16,7 @@ const Profile = lazyPage(() => import("./pages/Profile.jsx"));
 const About = lazyPage(() => import("./pages/About.jsx"));
 const Activate = lazyPage(() => import("./pages/Activate.jsx"));
 const Accounts = lazyPage(() => import("./pages/Accounts.jsx"));
+const Recurring = lazyPage(() => import("./pages/Recurring.jsx"));
 const Category = lazyPage(() => import("./pages/Category.jsx"));
 const Filter = lazyPage(() => import("./pages/Filter.jsx"));
 const ForgotPassword = lazyPage(() => import("./pages/ForgotPassword.jsx"));
@@ -28,7 +29,7 @@ const Contact = lazyPage(() => import("./pages/Contact.jsx"));
 
 const TITLES = {"/home": "", "/login": "Sign in", "/signup": "Sign up", "/activate": "Activate",
     "/forgot-password": "Forgot password", "/reset-password": "Reset password", "/unsubscribe": "Emails",
-    "/dashboard": "Passbook", "/accounts": "Accounts", "/profile": "Profile", "/category": "Categories", "/filter": "Statements",
+    "/dashboard": "Passbook", "/accounts": "Accounts", "/recurring": "Standing instructions", "/profile": "Profile", "/category": "Categories", "/filter": "Statements",
     "/about": "About", "/privacy": "Privacy", "/contact": "Contact", "/income": "Passbook", "/expense": "Passbook",
     "/": ""};
 
@@ -122,6 +123,14 @@ const App = () => {
                     element={
                         <ProtectedRoute>
                             <Accounts />
+                        </ProtectedRoute>
+                    }
+                />
+                <Route
+                    path="/recurring"
+                    element={
+                        <ProtectedRoute>
+                            <Recurring />
                         </ProtectedRoute>
                     }
                 />

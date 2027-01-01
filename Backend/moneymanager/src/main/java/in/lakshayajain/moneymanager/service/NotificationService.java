@@ -48,8 +48,11 @@ public class NotificationService {
 
     private static final String REMINDER = "REMINDER";
     private static final String REPORT = "REPORT";
+    private static final String BILL = "BILL";
     private static final int MAX_ATTEMPTS = 5;
     private static final int REPORT_HOUR = 6;
+    private static final int BILL_HOUR = 9;
+    private static final int BILL_NOTICE_DAYS = 3;
     private static final int REMINDER_HOUR = 22;
 
     private final JdbcTemplate jdbc;
@@ -83,6 +86,22 @@ public class NotificationService {
         queue(REPORT, LocalDate.now(clock).minusDays(1));
     }
 
+    /** One email for the bills due on a day, up to three days ahead. The job's date is the due date. */
+    @Scheduled(cron = "0 0 9 * * *", zone = TimeConfig.ZONE)
+    @SchedulerLock(name = "queueBills")
+    public void queueBills() {
+        LocalDate today = LocalDate.now(clock);
+        int added = jdbc.update("""
+                INSERT INTO email_jobs (profile_id, kind, report_date, next_attempt_at)
+                SELECT DISTINCT r.profile_id, ?, r.next_date, CAST(? AS TIMESTAMP)
+                FROM recurring_transactions r JOIN profile p ON p.id = r.profile_id
+                WHERE p.is_active AND p.emails_enabled AND r.type = 'EXPENSE' AND NOT r.is_paused
+                  AND r.next_date BETWEEN ? AND ? AND (r.end_date IS NULL OR r.next_date <= r.end_date)
+                ON CONFLICT (profile_id, kind, report_date) DO NOTHING""",
+                BILL, LocalDateTime.now(clock), Date.valueOf(today), Date.valueOf(today.plusDays(BILL_NOTICE_DAYS)));
+        log.info("Queued {} bill reminders", added);
+    }
+
     @EventListener(ApplicationReadyEvent.class)
     public void queueWhatWasMissed() {
         if (!schedulingEnabled) {
@@ -91,6 +110,9 @@ public class NotificationService {
         int hour = LocalDateTime.now(clock).getHour();
         if (hour >= REPORT_HOUR) {
             queue(REPORT, LocalDate.now(clock).minusDays(1));
+        }
+        if (hour >= BILL_HOUR) {
+            queueBills();
         }
         if (hour >= REMINDER_HOUR) {
             queue(REMINDER, LocalDate.now(clock));
@@ -138,8 +160,8 @@ public class NotificationService {
 
         for (Job job : jobs) {
             ProfileEntity profile = profiles.get(job.profileId());
-            boolean staleReminder = job.kind().equals(REMINDER) && job.date().isBefore(LocalDate.now(clock));
-            if (profile == null || !wants(profile, job.kind()) || staleReminder) {
+            boolean stale = !job.kind().equals(REPORT) && job.date().isBefore(LocalDate.now(clock));
+            if (profile == null || !wants(profile, job.kind()) || stale) {
                 finish(job, "SKIPPED");
                 continue;
             }
@@ -149,6 +171,13 @@ public class NotificationService {
             try {
                 if (job.kind().equals(REMINDER)) {
                     sendReminder(profile);
+                } else if (job.kind().equals(BILL)) {
+                    List<Row> bills = billsDue(profile, job.date());
+                    if (bills.isEmpty()) { // changed or paused since it was queued
+                        finish(job, "SKIPPED");
+                        continue;
+                    }
+                    sendBills(profile, job.date(), bills);
                 } else {
                     Map<Long, List<TransactionDTO>> byProfile = loaded.containsKey(job.date())
                             ? loaded.get(job.date())
@@ -169,7 +198,7 @@ public class NotificationService {
     }
 
     private static boolean wants(ProfileEntity profile, String kind) {
-        return kind.equals(REMINDER) ? profile.isRemindersEnabled() : profile.isReportsEnabled();
+        return kind.equals(REPORT) ? profile.isReportsEnabled() : profile.isRemindersEnabled();
     }
 
     private Map<Long, List<TransactionDTO>> load(List<Long> profileIds, LocalDate date) {
@@ -215,6 +244,26 @@ public class NotificationService {
                                 + EmailLayout.paragraph("One line is enough, for example: 250 swiggy")
                                 + EmailLayout.button("Open Money Manager", frontendUrl),
                         footer(profile)));
+    }
+
+    private List<Row> billsDue(ProfileEntity profile, LocalDate due) {
+        return jdbc.query("""
+                        SELECT r.name, c.name, r.amount, r.ask_amount FROM recurring_transactions r
+                        JOIN tbl_categories c ON c.id = r.category_id
+                        WHERE r.profile_id = ? AND r.type = 'EXPENSE' AND NOT r.is_paused AND r.next_date = ?
+                          AND (r.end_date IS NULL OR r.next_date <= r.end_date) ORDER BY r.id""",
+                (row, i) -> new Row(row.getString(1), row.getString(2) + (row.getBoolean(4) ? ", amount may differ" : ""),
+                        row.getBigDecimal(3)),
+                profile.getId(), Date.valueOf(due));
+    }
+
+    private void sendBills(ProfileEntity profile, LocalDate due, List<Row> bills) {
+        String label = due.format(DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH));
+        StringBuilder content = new StringBuilder();
+        table(content, "Due on " + label, bills);
+        content.append(EmailLayout.button("Open Money Manager", frontendUrl + "/recurring"));
+        emailService.sendEmail(EmailKind.REMINDERS, profile.getEmail(), "Bills due on " + label,
+                EmailLayout.page(frontendUrl, profile.getFullName(), "Coming up", content.toString(), footer(profile)));
     }
 
     private void sendReport(ProfileEntity profile, LocalDate date, List<TransactionDTO> entries) throws IOException {

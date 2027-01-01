@@ -11,6 +11,7 @@ import in.lakshayajain.moneymanager.exception.ResourceNotFoundException;
 import in.lakshayajain.moneymanager.exception.ValidationException;
 import in.lakshayajain.moneymanager.repository.AccountRepository;
 import in.lakshayajain.moneymanager.repository.PaymentMethodRepository;
+import in.lakshayajain.moneymanager.repository.RecurringRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +30,7 @@ public class AccountService {
 
     private final AccountRepository accounts;
     private final PaymentMethodRepository paymentMethods;
+    private final RecurringRepository recurring;
 
     /** The one access check: an account that is this user's and not closed. */
     public AccountEntity open(Long id, ProfileEntity me) {
@@ -107,6 +109,9 @@ public class AccountService {
         AccountEntity account = open(id, me);
         if (account.isDefault()) {
             throw new ValidationException("account", "Make another account the default first");
+        }
+        if (recurring.existsByAccountId(id)) {
+            throw new ValidationException("account", "A standing instruction uses it. Change or delete that first");
         }
         Map<Long, BigDecimal> sums = sums(me.getId());
         if (account.getOpeningBalance().add(sums.getOrDefault(id, BigDecimal.ZERO)).signum() != 0) {

@@ -73,6 +73,10 @@ class ApiTest {
     @Autowired
     JdbcTemplate jdbc;
     @Autowired
+    in.lakshayajain.moneymanager.service.RecurringService recurring;
+    @Autowired
+    java.time.Clock clock;
+    @Autowired
     ProfileService profiles;
     @MockitoBean
     EmailService emailService;
@@ -1306,6 +1310,126 @@ class ApiTest {
         assertEquals(400, call("DELETE", "/accounts/" + bank, token, null).status());
         assertEquals(204, call("PUT", "/accounts/" + bank, token, "{\"balance\":0}").status());
         assertEquals(204, call("DELETE", "/accounts/" + bank, token, null).status());
+    }
+
+    long instruct(String token, long category, String extra) throws Exception {
+        Reply made = call("POST", "/recurring", token, "{\"name\":\"Rent\",\"type\":\"expense\",\"amount\":900,"
+                + "\"categoryId\":" + category + ",\"accountId\":" + cash(token) + ",\"dayOfMonth\":1" + extra + "}");
+        assertEquals(201, made.status(), String.valueOf(made.body()));
+        return made.body().get("id").asLong();
+    }
+
+    // as if the instruction had been made some months ago and the server asleep since
+    private LocalDate dueSince(long instruction, int monthsAgo) {
+        LocalDate date = LocalDate.now(clock).withDayOfMonth(1).minusMonths(monthsAgo);
+        jdbc.update("UPDATE recurring_transactions SET next_date = ? WHERE id = ?", java.sql.Date.valueOf(date), instruction);
+        return date;
+    }
+
+    @Test
+    void missedMonthsAreAddedOnceHoweverOftenTheJobRuns() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Home");
+        long rent = instruct(token, spending, "");
+        assertEquals(0, entriesOf(token)); // saving an instruction adds nothing on the spot
+        dueSince(rent, 2);
+
+        recurring.addDue();
+        recurring.addDue();
+
+        assertEquals(3, entriesOf(token));
+        assertEquals("-2700.00", balance(token, cash(token)));
+        assertEquals(rent, call("POST", "/filter", token, "{}").body().get(0).get("recurringId").asLong());
+        JsonNode after = call("GET", "/recurring", token, null).body().get(0);
+        assertTrue(LocalDate.parse(after.get("nextDate").asString()).isAfter(LocalDate.now(clock)));
+    }
+
+    @Test
+    void oneFailingInstructionDoesNotStopTheOthers() throws Exception {
+        String full = user();
+        String fine = user();
+        long first = instruct(full, category(full, "EXPENSE", "Home"), "");
+        long second = instruct(fine, category(fine, "EXPENSE", "Home"), "");
+        // an entry that is already there for that date: the database refuses another
+        LocalDate due = dueSince(first, 0);
+        recurring.addDue();
+        jdbc.update("UPDATE recurring_transactions SET next_date = ? WHERE id = ?", java.sql.Date.valueOf(due), first);
+        dueSince(second, 0);
+
+        recurring.addDue();
+
+        assertEquals(1, entriesOf(full));
+        assertEquals(1, entriesOf(fine));
+        assertFalse(call("GET", "/recurring", full, null).body().get(0).get("lastError").isNull());
+    }
+
+    @Test
+    void aBillWithAChangingAmountWaitsAndIsRecordedOnce() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Home");
+        long bill = instruct(token, spending, ",\"askAmount\":true");
+        LocalDate due = dueSince(bill, 1);
+
+        recurring.addDue();
+        assertEquals(0, entriesOf(token));
+        String pay = "{\"dueDate\":\"" + due + "\",\"amount\":1234.50}";
+        assertEquals(204, call("POST", "/recurring/" + bill + "/confirm", token, pay).status());
+        assertEquals(400, call("POST", "/recurring/" + bill + "/confirm", token, pay).status());
+        assertEquals(204, call("POST", "/recurring/" + bill + "/skip", token,
+                "{\"dueDate\":\"" + due.plusMonths(1) + "\"}").status());
+
+        assertEquals(1, entriesOf(token));
+        assertEquals("-1234.50", balance(token, cash(token)));
+    }
+
+    @Test
+    void pausedMonthsAreNotAddedLater() throws Exception {
+        String token = user();
+        long rent = instruct(token, category(token, "EXPENSE", "Home"), "");
+        assertEquals(204, call("POST", "/recurring/" + rent + "/pause", token, null).status());
+        dueSince(rent, 3);
+
+        recurring.addDue();
+        assertEquals(204, call("POST", "/recurring/" + rent + "/resume", token, null).status());
+        recurring.addDue();
+
+        assertTrue(entriesOf(token) <= 1); // one only when today is the 1st itself
+    }
+
+    @Test
+    void anInstructionKeepsItsCategoryAndAccountAndStaysPrivate() throws Exception {
+        String token = user();
+        String other = user();
+        long spending = category(token, "EXPENSE", "Home");
+        long bank = openAccount(token, "{\"name\":\"HDFC\",\"type\":\"BANK\"}");
+        Reply made = call("POST", "/recurring", token, "{\"name\":\"Rent\",\"type\":\"expense\",\"amount\":900,"
+                + "\"categoryId\":" + spending + ",\"accountId\":" + bank + ",\"dayOfMonth\":5}");
+        long rent = made.body().get("id").asLong();
+
+        assertEquals(400, call("DELETE", "/accounts/" + bank, token, null).status());
+        assertEquals(400, call("DELETE", "/categories/" + spending, token, null).status());
+        assertEquals(404, call("DELETE", "/recurring/" + rent, other, null).status());
+        assertEquals(404, call("POST", "/recurring", other, "{\"name\":\"X\",\"type\":\"expense\",\"amount\":1,"
+                + "\"categoryId\":" + spending + ",\"accountId\":" + bank + ",\"dayOfMonth\":5}").status());
+        assertEquals(204, call("DELETE", "/recurring/" + rent, token, null).status());
+        assertEquals(204, call("DELETE", "/accounts/" + bank, token, null).status());
+    }
+
+    @Test
+    void billsComingUpAreMailedOnce() throws Exception {
+        String email = newEmail();
+        String token = newAccount(email);
+        switchEmails(token, true);
+        long bill = instruct(token, category(token, "EXPENSE", "Home"), "");
+        LocalDate due = LocalDate.now(clock).plusDays(2);
+        jdbc.update("UPDATE recurring_transactions SET next_date = ? WHERE id = ?", java.sql.Date.valueOf(due), bill);
+
+        notifications.queueBills();
+        notifications.queueBills();
+        notifications.sendQueuedEmails();
+
+        verify(emailService, times(1)).sendEmail(eq(EmailKind.REMINDERS), eq(email), org.mockito.ArgumentMatchers.startsWith("Bills due on"),
+                org.mockito.ArgumentMatchers.contains("Rent"));
     }
 
     @Test

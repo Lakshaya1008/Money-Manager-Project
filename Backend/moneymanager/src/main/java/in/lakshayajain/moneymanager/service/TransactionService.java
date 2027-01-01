@@ -4,6 +4,7 @@ import in.lakshayajain.moneymanager.dto.TransactionDTO;
 import in.lakshayajain.moneymanager.entity.AccountEntity;
 import in.lakshayajain.moneymanager.entity.CategoryEntity;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
+import in.lakshayajain.moneymanager.entity.RecurringEntity;
 import in.lakshayajain.moneymanager.entity.TransactionEntity;
 import in.lakshayajain.moneymanager.entity.TransactionType;
 import in.lakshayajain.moneymanager.exception.ResourceNotFoundException;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -56,10 +58,7 @@ public class TransactionService {
         if (dto.type() == null) {
             throw new ValidationException("type", "Type is required: income, expense or transfer");
         }
-        if (transactions.countByProfileIdAndType(me.getId(), dto.type()) >= MAX_ENTRIES) {
-            throw new ValidationException("type", "You have reached the limit of " + MAX_ENTRIES + " "
-                    + dto.type().name().toLowerCase() + " entries. Delete some to add more.");
-        }
+        requireRoom(me, dto.type());
         TransactionEntity entry = new TransactionEntity();
         entry.setProfile(me);
         entry.setType(dto.type());
@@ -67,6 +66,30 @@ public class TransactionService {
         entry.setDate(LocalDateTime.now(clock));
         apply(entry, dto, me);
         return toDTO(transactions.save(entry));
+    }
+
+    private void requireRoom(ProfileEntity me, TransactionType type) {
+        if (transactions.countByProfileIdAndType(me.getId(), type) >= MAX_ENTRIES) {
+            throw new ValidationException("type", "You have reached the limit of " + MAX_ENTRIES + " "
+                    + type.name().toLowerCase() + " entries. Delete some to add more.");
+        }
+    }
+
+    /** The entry a standing instruction adds for one due date. The database refuses a second one. */
+    @Transactional
+    public void addDue(RecurringEntity instruction, BigDecimal amount, LocalDate due) {
+        requireRoom(instruction.getProfile(), instruction.getType());
+        TransactionEntity entry = new TransactionEntity();
+        entry.setProfile(instruction.getProfile());
+        entry.setType(instruction.getType());
+        entry.setName(instruction.getName());
+        entry.setCategory(instruction.getCategory());
+        entry.setIcon(instruction.getCategory().getIcon());
+        entry.setDate(due.atStartOfDay());
+        entry.setRecurringId(instruction.getId());
+        entry.setDueDate(due);
+        entry.post(instruction.getAccount(), null, amount);
+        transactions.save(entry);
     }
 
     @Transactional(readOnly = true)
@@ -239,6 +262,7 @@ public class TransactionService {
                 .accountId(entry.from().getId())
                 .toAccountId(to != null ? to.getId() : null)
                 .paymentMethodId(entry.getPaymentMethodId())
+                .recurringId(entry.getRecurringId())
                 .requestKey(entry.getRequestKey())
                 .createdAt(entry.getCreatedAt())
                 .build();

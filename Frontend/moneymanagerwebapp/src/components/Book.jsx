@@ -3,6 +3,9 @@ import PropTypes from "prop-types";
 import {formatDate, formatMoney} from "../util/util.js";
 import {columnsFit, moneyColumns} from "../util/passbook.js";
 
+// Marks an entry a standing instruction wrote.
+const stamp = (r) => r.recurringId && <span className="stamp">Monthly</span>;
+
 // A ruled passbook page of entries. Without onEdit and onRemove it is only read, as in Statements.
 const Book = ({rows, printed, onEdit, onRemove, className = "", top, message, bottom}) => {
     const book = useRef(null);
@@ -35,8 +38,8 @@ const Book = ({rows, printed, onEdit, onRemove, className = "", top, message, bo
                     <span className="c-date">{formatDate(r.date.slice(0, 10))}</span>
                     {onEdit
                         ? <button onClick={() => onEdit(r)} className="c-what uppercase text-left truncate cursor-pointer"
-                                  aria-label={`Edit ${r.name}`}>{r.name}</button>
-                        : <span className="c-what uppercase truncate">{r.name}</span>}
+                                  aria-label={`Edit ${r.name}`}>{stamp(r)}{r.name}</button>
+                        : <span className="c-what uppercase truncate">{stamp(r)}{r.name}</span>}
                     <span className="c-head truncate text-gray-700">{r.categoryName}</span>
                     <span className="c-wd text-[#8A1C1C]">{r.type === "expense" && <><i className="not-italic sm-only">-</i>{formatMoney(r.amount)}</>}
                         {r.type === "transfer" && !r.incoming && <i className="not-italic text-gray-600">{formatMoney(r.amount)}</i>}</span>

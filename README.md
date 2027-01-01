@@ -60,6 +60,7 @@ Money Manager is a personal income and expense tracker. You sign up, activate th
 - Running balance on every entry, all-time balance and month-by-month totals
 - Accounts for cash, banks, wallets and credit cards, with transfers between them, debit cards and UPI, and a tab per account
 - A fuller entry slip that writes the amount in words
+- Standing instructions for rent, salary and bills, added each month and stamped in the passbook, with a reminder email before bills are due
 - Edit entries, delete with a 5-second undo, undo a save
 - A rubber-stamp animation on save and page turns between pages
 - Charts for spending by category, and this month's spending and income
@@ -338,6 +339,10 @@ The rest (token lifetime, separate sender addresses, unsubscribe webhook, Turnst
 | `POST` | `/accounts/{id}/default` | Use it for new entries |
 | `POST` | `/accounts/{id}/payment-methods` | Add a debit card or UPI ID |
 | `DELETE` | `/payment-methods/{id}` | Remove one |
+| `GET`, `POST` | `/recurring` | Standing instructions, or add one |
+| `PUT`, `DELETE` | `/recurring/{id}` | Change future entries, or delete (past entries stay) |
+| `POST` | `/recurring/{id}/pause`, `/resume` | Stop for now, or start again |
+| `POST` | `/recurring/{id}/confirm`, `/skip` | Record or skip a bill that asks for its amount |
 | `POST` | `/transactions` | Add income, an expense or a transfer; a `requestKey` sent twice saves once |
 | `PUT`, `DELETE` | `/transactions/{id}` | Edit or delete an entry |
 | `POST` | `/filter` | Search entries, in pages |

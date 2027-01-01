@@ -292,6 +292,11 @@ When `TURNSTILE_SECRET_KEY` is set, `/register`, `/forgot-password` and `/resend
 | `POST` | `/accounts/{id}/default` | Use it for new entries |
 | `POST` | `/accounts/{id}/payment-methods` | Add a debit card (last 4 digits only) or UPI ID |
 | `DELETE` | `/payment-methods/{id}` | Remove one |
+| **Standing instructions** |||
+| `GET`, `POST` | `/recurring` | List, or add one (100 at most); entries are added monthly, just after midnight IST |
+| `PUT`, `DELETE` | `/recurring/{id}` | Change future entries, or delete (past entries stay) |
+| `POST` | `/recurring/{id}/pause`, `/resume` | Stop for now, or start again |
+| `POST` | `/recurring/{id}/confirm`, `/skip` | `dueDate` and, to record, `amount` of a bill that asks |
 | `POST` | `/transactions` | Add `income`, `expense` or `transfer` (with `toAccountId`); a `requestKey` sent twice saves once |
 | `PUT` | `/transactions/{id}` | Change only what is sent |
 | `DELETE` | `/transactions/{id}` | Delete an entry |

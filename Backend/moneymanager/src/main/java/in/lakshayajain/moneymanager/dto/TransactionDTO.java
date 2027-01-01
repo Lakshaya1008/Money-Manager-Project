@@ -28,6 +28,7 @@ public record TransactionDTO(
         Long accountId,
         Long toAccountId,
         Long paymentMethodId, // 0 in a request takes it off
+        Long recurringId, // set by the server only
         UUID requestKey,
         LocalDateTime createdAt) {
 }
