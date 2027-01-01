@@ -52,6 +52,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Calls the real application over HTTP, on a real PostgreSQL built by the Flyway migrations. */
@@ -831,6 +832,17 @@ class ApiTest {
         assertTrue(answered.body().get("emailsAsked").asBoolean());
         assertTrue(call("GET", "/profile", token, null).body().get("emailsAsked").asBoolean());
         verify(emailService, times(0)).unblock(any());
+    }
+
+    @Test
+    void theSingleSwitchOfAnAlreadyOpenPageStillSetsBoth() throws Exception {
+        String token = newAccount(newEmail());
+
+        JsonNode answered = call("PUT", "/profile", token, "{\"emailsEnabled\":true}").body();
+
+        assertTrue(answered.get("remindersEnabled").asBoolean());
+        assertTrue(answered.get("reportsEnabled").asBoolean());
+        assertNull(answered.get("emailsEnabled"));
     }
 
     Reply switchEmails(String token, boolean on) throws Exception {

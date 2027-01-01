@@ -339,8 +339,9 @@ public class ProfileService {
         if (profileDTO.getProfileImageUrl() != null) {
             currentProfile.setProfileImageUrl(profileDTO.getProfileImageUrl());
         }
-        Boolean reminders = profileDTO.getRemindersEnabled();
-        Boolean reports = profileDTO.getReportsEnabled();
+        Boolean both = profileDTO.getEmailsEnabled();
+        Boolean reminders = profileDTO.getRemindersEnabled() != null ? profileDTO.getRemindersEnabled() : both;
+        Boolean reports = profileDTO.getReportsEnabled() != null ? profileDTO.getReportsEnabled() : both;
         if (reminders != null || reports != null) {
             if ((Boolean.TRUE.equals(reminders) && !currentProfile.isRemindersEnabled())
                     || (Boolean.TRUE.equals(reports) && !currentProfile.isReportsEnabled())) {
