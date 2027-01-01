@@ -65,8 +65,8 @@ public class RecurringService {
     }
 
     /** A bill to be mailed about. */
-    public record Bill(Long instructionId, Long profileId, String name, String category, BigDecimal amount,
-                       boolean asks, LocalDate due) {
+    public record Bill(Long instructionId, Long cardId, Long profileId, String name, String category,
+                       BigDecimal amount, boolean asks, LocalDate due) {
     }
 
     /** Bills due within the given days that have not been mailed about; a profile id of 0 means everyone's. */
@@ -79,16 +79,23 @@ public class RecurringService {
             LocalDate due = r.getNextDate().isBefore(today) ? firstFrom(today, r.getDayOfMonth()) : r.getNextDate();
             boolean over = r.getEndDate() != null && due.isAfter(r.getEndDate());
             if (!over && !due.isAfter(today.plusDays(days)) && !due.equals(r.getRemindedFor())) {
-                bills.add(new Bill(r.getId(), r.getProfile().getId(), r.getName(), r.getCategory().getName(),
+                bills.add(new Bill(r.getId(), null, r.getProfile().getId(), r.getName(), r.getCategory().getName(),
                         r.getAmount(), r.isAskAmount(), due));
             }
         }
+        bills.addAll(accounts.cardBillsComingUp(profileId, days));
         return bills;
     }
 
     @Transactional
     public void reminded(List<Bill> bills) {
-        bills.forEach(bill -> recurring.markReminded(bill.instructionId(), bill.due()));
+        bills.forEach(bill -> {
+            if (bill.cardId() != null) {
+                accounts.reminded(bill.cardId(), bill.due());
+            } else {
+                recurring.markReminded(bill.instructionId(), bill.due());
+            }
+        });
     }
 
     @Transactional(readOnly = true)

@@ -252,7 +252,8 @@ public class NotificationService {
         StringBuilder content = new StringBuilder();
         table(content, "Due soon", bills.stream().map(b -> new Row(b.name(),
                 b.category() + ", due " + b.due().format(day) + (b.asks() ? ", amount may differ" : ""), b.amount())).toList());
-        content.append(EmailLayout.button("Open Money Manager", frontendUrl + "/recurring"));
+        String page = bills.stream().allMatch(b -> b.cardId() != null) ? "/accounts" : "/recurring";
+        content.append(EmailLayout.button("Open Money Manager", frontendUrl + page));
         emailService.sendEmail(EmailKind.REMINDERS, profile.getEmail(), "Bills coming up",
                 EmailLayout.page(frontendUrl, profile.getFullName(), "Coming up", content.toString(), footer(profile)));
     }

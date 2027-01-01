@@ -1,6 +1,7 @@
 package in.lakshayajain.moneymanager.service;
 
 import in.lakshayajain.moneymanager.dto.AccountDTO;
+import in.lakshayajain.moneymanager.dto.CardBillDTO;
 import in.lakshayajain.moneymanager.dto.PaymentMethodDTO;
 import in.lakshayajain.moneymanager.entity.AccountEntity;
 import in.lakshayajain.moneymanager.entity.AccountType;
@@ -12,11 +13,16 @@ import in.lakshayajain.moneymanager.exception.ValidationException;
 import in.lakshayajain.moneymanager.repository.AccountRepository;
 import in.lakshayajain.moneymanager.repository.PaymentMethodRepository;
 import in.lakshayajain.moneymanager.repository.RecurringRepository;
+import in.lakshayajain.moneymanager.util.DateRange;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -31,6 +37,7 @@ public class AccountService {
     private final AccountRepository accounts;
     private final PaymentMethodRepository paymentMethods;
     private final RecurringRepository recurring;
+    private final Clock clock;
 
     /** The one access check: an account that is this user's and not closed. */
     public AccountEntity open(Long id, ProfileEntity me) {
@@ -67,8 +74,49 @@ public class AccountService {
                 .collect(Collectors.groupingBy(m -> m.getAccount().getId(),
                         Collectors.mapping(AccountService::toDTO, Collectors.toList())));
         return accounts.findByProfileIdOrderById(profileId).stream()
-                .map(a -> toDTO(a, sums.getOrDefault(a.getId(), BigDecimal.ZERO), methods.getOrDefault(a.getId(), List.of())))
+                .map(a -> toDTO(a, sums.getOrDefault(a.getId(), BigDecimal.ZERO), methods.getOrDefault(a.getId(), List.of()),
+                        bill(a)))
                 .toList();
+    }
+
+    // The bill made on the last statement day that has ended, less what has been paid into the card since.
+    private CardBillDTO bill(AccountEntity card) {
+        if (card.getType() != AccountType.CARD || card.getStatementDay() == null || card.getDueDay() == null) {
+            return null;
+        }
+        LocalDate today = LocalDate.now(clock);
+        LocalDate statement = RecurringService.firstFrom(today.minusMonths(1), card.getStatementDay());
+        if (!statement.isBefore(today)) { // the 31st, on a short month's last day
+            YearMonth before = YearMonth.from(statement).minusMonths(1);
+            statement = before.atDay(Math.min(card.getStatementDay(), before.lengthOfMonth()));
+        }
+        Object[] sums = accounts.statementSums(card.getId(), DateRange.day(statement).end(), DateRange.day(today).end())
+                .get(0);
+        // a card's balance is below zero by what is owed
+        BigDecimal owed = card.getOpeningBalance().add((BigDecimal) sums[0]).negate();
+        BigDecimal unpaid = owed.subtract((BigDecimal) sums[1]).max(BigDecimal.ZERO);
+        boolean current = card.getMinimumDueOn() != null && card.getMinimumDueOn().isAfter(statement);
+        return new CardBillDTO(statement, RecurringService.firstFrom(statement.plusDays(1), card.getDueDay()), unpaid,
+                current ? card.getMinimumDue() : null);
+    }
+
+    /** Card bills due within the given days that have not been mailed about; a profile id of 0 means everyone's. */
+    public List<RecurringService.Bill> cardBillsComingUp(long profileId, int days) {
+        LocalDate today = LocalDate.now(clock);
+        List<RecurringService.Bill> coming = new ArrayList<>();
+        for (AccountEntity card : accounts.findBillingCards(profileId)) {
+            CardBillDTO bill = bill(card);
+            if (bill != null && bill.unpaid().signum() > 0 && !bill.dueDate().isBefore(today)
+                    && !bill.dueDate().isAfter(today.plusDays(days)) && !bill.dueDate().equals(card.getRemindedFor())) {
+                coming.add(new RecurringService.Bill(null, card.getId(), card.getProfile().getId(), card.getName(),
+                        "Credit card bill", bill.unpaid(), false, bill.dueDate()));
+            }
+        }
+        return coming;
+    }
+
+    public void reminded(Long cardId, LocalDate due) {
+        accounts.markReminded(cardId, due);
     }
 
     @Transactional
@@ -90,7 +138,8 @@ public class AccountService {
         }
         AccountEntity account = AccountEntity.builder().profile(me).type(dto.type()).requestKey(dto.requestKey()).build();
         apply(account, dto, BigDecimal.ZERO);
-        return toDTO(accounts.save(account), BigDecimal.ZERO, List.of());
+        AccountEntity saved = accounts.save(account);
+        return toDTO(saved, BigDecimal.ZERO, List.of(), bill(saved));
     }
 
     @Transactional
@@ -165,7 +214,7 @@ public class AccountService {
     }
 
     // sum: what the account's entries add up to, to turn today's balance into a starting one
-    private static void apply(AccountEntity account, AccountDTO dto, BigDecimal sum) {
+    private void apply(AccountEntity account, AccountDTO dto, BigDecimal sum) {
         if (dto.name() != null) {
             if (dto.name().isBlank()) {
                 throw new ValidationException("name", "Name is required");
@@ -184,6 +233,18 @@ public class AccountService {
         if (dto.inSafeToSpend() != null) {
             account.setInSafeToSpend(dto.inSafeToSpend());
         }
+        if (account.getType() == AccountType.CARD) {
+            if (dto.statementDay() != null) {
+                account.setStatementDay(dto.statementDay() == 0 ? null : dto.statementDay());
+            }
+            if (dto.dueDay() != null) {
+                account.setDueDay(dto.dueDay() == 0 ? null : dto.dueDay());
+            }
+            if (dto.minimumDue() != null) {
+                account.setMinimumDue(dto.minimumDue().signum() == 0 ? null : dto.minimumDue());
+                account.setMinimumDueOn(LocalDate.now(clock));
+            }
+        }
     }
 
     private Map<Long, BigDecimal> sums(Long profileId) {
@@ -199,10 +260,11 @@ public class AccountService {
         return new PaymentMethodDTO(m.getId(), m.getType(), m.getLabel(), m.getLast4(), m.getRequestKey());
     }
 
-    private static AccountDTO toDTO(AccountEntity a, BigDecimal sum, List<PaymentMethodDTO> methods) {
+    private static AccountDTO toDTO(AccountEntity a, BigDecimal sum, List<PaymentMethodDTO> methods, CardBillDTO bill) {
         return AccountDTO.builder().id(a.getId()).name(a.getName()).type(a.getType()).last4(a.getLast4())
                 .openingBalance(a.getOpeningBalance()).balance(a.getOpeningBalance().add(sum))
                 .creditLimit(a.getCreditLimit()).isDefault(a.isDefault()).archived(a.isArchived())
-                .inSafeToSpend(a.isInSafeToSpend()).paymentMethods(methods).requestKey(a.getRequestKey()).build();
+                .inSafeToSpend(a.isInSafeToSpend()).statementDay(a.getStatementDay()).dueDay(a.getDueDay())
+                .minimumDue(a.getMinimumDue()).bill(bill).paymentMethods(methods).requestKey(a.getRequestKey()).build();
     }
 }

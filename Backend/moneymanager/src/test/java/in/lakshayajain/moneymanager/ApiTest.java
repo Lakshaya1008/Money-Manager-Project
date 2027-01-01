@@ -1450,6 +1450,25 @@ class ApiTest {
                 org.mockito.ArgumentMatchers.contains("Rent"));
     }
 
+    @Test
+    void aCardBillComingUpIsMailedOnce() throws Exception {
+        String email = newEmail();
+        String token = newAccount(email);
+        switchEmails(token, true);
+        LocalDate today = LocalDate.now(clock);
+        openAccount(token, "{\"name\":\"Blue card\",\"type\":\"CARD\",\"balance\":-4000,\"statementDay\":"
+                + today.minusDays(2).getDayOfMonth() + ",\"dueDay\":" + today.plusDays(2).getDayOfMonth() + "}");
+
+        notifications.queueBills();
+        notifications.sendQueuedEmails();
+        jdbc.update("DELETE FROM email_jobs WHERE profile_id = ?", idOf(email)); // as on the next day
+        notifications.queueBills();
+        notifications.sendQueuedEmails();
+
+        verify(emailService, times(1)).sendEmail(eq(EmailKind.REMINDERS), eq(email), eq("Bills coming up"),
+                org.mockito.ArgumentMatchers.contains("Blue card"));
+    }
+
     private Reply changeInstruction(String token, long id, int day, String extra) throws Exception {
         JsonNode r = call("GET", "/recurring", token, null).body().get(0);
         return call("PUT", "/recurring/" + id, token, "{\"name\":\"Rent\",\"type\":\"expense\",\"amount\":900,\"categoryId\":"
@@ -1580,6 +1599,53 @@ class ApiTest {
         assertEquals(24100, result.get("money").asInt()); // 25,000 less the 900 recorded today
         assertEquals(0, result.get("bills").asInt());
         assertEquals(0, result.get("spentToday").asInt()); // the recorded bill, though its instruction is gone
+    }
+
+    @Test
+    void aCardBillIsWhatWasOwedAtTheStatementLessWhatWasPaidSince() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Home");
+        assertEquals(204, call("PUT", "/accounts/" + cash(token), token, "{\"balance\":25000}").status());
+        LocalDate today = LocalDate.now(clock);
+        // the statement was made two days ago, and is due in five
+        long card = openAccount(token, "{\"name\":\"Card\",\"type\":\"CARD\",\"statementDay\":" + today.minusDays(2).getDayOfMonth()
+                + ",\"dueDay\":" + today.plusDays(5).getDayOfMonth() + "}");
+        expense(token, spending, "5000", today.minusDays(3).toString(), ",\"accountId\":" + card);
+        expense(token, spending, "700", today.toString(), ",\"accountId\":" + card); // for the next bill
+        transfer(token, cash(token), card, "2000", "");
+        assertEquals(204, call("PUT", "/accounts/" + card, token, "{\"minimumDue\":250}").status());
+
+        JsonNode bill = call("GET", "/accounts", token, null).body().valueStream()
+                .filter(a -> a.get("id").asLong() == card).findFirst().orElseThrow().get("bill");
+        assertEquals(3000, bill.get("unpaid").asInt()); // 5,000 less the 2,000 paid
+        assertEquals(today.plusDays(5).toString(), bill.get("dueDate").asString());
+        assertEquals(250, bill.get("minimumDue").asInt());
+
+        JsonNode forecast = call("GET", "/insights/cash-flow?days=7", token, null).body();
+        assertEquals(23000, forecast.get("today").asInt());
+        assertEquals(7, forecast.get("days").size());
+        assertEquals(23000, forecast.get("days").get(3).get("balance").asInt());
+        assertEquals(20000, forecast.get("days").get(4).get("balance").asInt()); // the bill, once
+        assertEquals(20000, forecast.get("days").get(6).get("balance").asInt());
+        assertEquals(400, call("GET", "/insights/cash-flow?days=8", token, null).status());
+
+        assertEquals(200, call("PUT", "/profile", token,
+                "{\"payday\":" + today.plusDays(10).getDayOfMonth() + "}").status());
+        assertEquals(3000, call("GET", "/insights/safe-to-spend", token, null).body().get("bills").asInt());
+    }
+
+    @Test
+    void theForecastTakesEachInstructionOnItsDates() throws Exception {
+        String token = user();
+        long rent = instruct(token, category(token, "EXPENSE", "Home"), "");
+        dueSince(rent, 0); // this month's, due or overdue
+
+        JsonNode days = call("GET", "/insights/cash-flow?days=90", token, null).body().get("days");
+
+        assertEquals(-900, days.get(0).get("balance").asInt());
+        // the overdue one, and the first of each of the months that begin within 90 days
+        long firsts = days.valueStream().filter(d -> d.get("date").asString().endsWith("-01")).count();
+        assertEquals(-900 * (1 + firsts), days.get(89).get("balance").asInt());
     }
 
     @Test

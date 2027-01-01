@@ -3,6 +3,8 @@ package in.lakshayajain.moneymanager.dto;
 import in.lakshayajain.moneymanager.entity.AccountType;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Builder;
@@ -32,6 +34,15 @@ public record AccountDTO(
         Boolean isDefault,
         Boolean archived,
         Boolean inSafeToSpend,
+        // cards only; 0 takes each off
+        @Min(value = 0, message = "Statement day is a day from 1 to 31") @Max(value = 31, message = "Statement day is a day from 1 to 31")
+        Integer statementDay,
+        @Min(value = 0, message = "Due day is a day from 1 to 31") @Max(value = 31, message = "Due day is a day from 1 to 31")
+        Integer dueDay,
+        @DecimalMin(value = "0", message = "Minimum due cannot be negative")
+        @Digits(integer = 12, fraction = 2, message = "Minimum due can have up to 12 digits and 2 decimal places")
+        BigDecimal minimumDue,
+        CardBillDTO bill, // worked out by the server
         List<PaymentMethodDTO> paymentMethods,
         UUID requestKey) { // in a request: sent twice, it adds once
 }

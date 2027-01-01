@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -46,4 +47,15 @@ public class AccountEntity {
 
     @Builder.Default
     private boolean inSafeToSpend = true;
+
+    // cards only
+    private Integer statementDay;
+
+    private Integer dueDay;
+
+    private BigDecimal minimumDue;
+
+    private LocalDate minimumDueOn;
+
+    private LocalDate remindedFor;
 }
