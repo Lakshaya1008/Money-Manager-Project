@@ -58,12 +58,15 @@ Money Manager is a personal income and expense tracker. You sign up, activate th
 - Quick entry from one line: `250 swiggy`, `+45000 salary`, `80 auto yesterday`
 - Guesses whether it is income or spending, and the category; you can change both before saving
 - Running balance on every entry, all-time balance and month-by-month totals
+- Accounts for cash, banks, wallets and credit cards, with transfers between them, debit cards and UPI, and a tab per account
+- A fuller entry slip that writes the amount in words
+- Standing instructions for rent, salary and bills, added each month and stamped in the passbook, with a reminder email before bills are due
 - Edit entries, delete with a 5-second undo, undo a save
 - A rubber-stamp animation on save and page turns between pages
 - Charts for spending by category, and this month's spending and income
 
 ### 🔍 Statements
-- Show income, expenses or all entries together
+- Show income, expenses, transfers or all entries, for one account or all
 - Search by name, filter by date range (with This month, Last month and This year), sort by date, amount or name
 - Download what is shown as Excel
 - Excel reports: this month's income, this month's expenses, or a full report for the chosen dates and search
@@ -84,7 +87,7 @@ Money Manager is a personal income and expense tracker. You sign up, activate th
 ### 👤 Profile and About
 - The profile opens like the first page of a passbook: account number, name, email and date of issue
 - Upload a photo (Cloudinary) or choose a DiceBear avatar, change name and password
-- Turn reminder and report emails on or off
+- Turn the daily reminder and the daily report on or off, each on its own
 - An About page with the maker's stamp
 
 ### ⏰ Emails
@@ -149,9 +152,9 @@ Money Manager is a personal income and expense tracker. You sign up, activate th
                      ▼
 ┌─────────────────────────────────────────┐
 │           PostgreSQL Database           │
-│  profile, tbl_categories, tbl_incomes,  │
-│  tbl_expenses, email_jobs, shedlock,    │
-│  rate_limit                             │
+│  profile, tbl_categories, accounts,     │
+│  transactions, account_entries, ...     │
+│  email_jobs, shedlock, rate_limit       │
 └─────────────────────────────────────────┘
 ```
 
@@ -313,7 +316,9 @@ The rest (token lifetime, separate sender addresses, unsubscribe webhook, Turnst
 | `POST` | `/register` | Create an account |
 | `POST` | `/activate` | Activate with `{token, password}` from the email link |
 | `POST` | `/resend-activation` | Send a new activation link |
-| `POST` | `/login` | Sign in and receive a JWT |
+| `POST` | `/login` | Sign in and receive a JWT and the refresh cookie |
+| `POST` | `/refresh` | New JWT and refresh cookie, from the cookie |
+| `POST` | `/logout` | End this browser's refresh cookie |
 | `POST` | `/forgot-password` | Send a password reset email |
 | `POST` | `/reset-password` | Reset the password with the token |
 | `POST` | `/unsubscribe` | Turn reminder and report emails off with the token from an email |
@@ -329,9 +334,18 @@ The rest (token lifetime, separate sender addresses, unsubscribe webhook, Turnst
 | `GET`, `POST` | `/categories` | List or add categories |
 | `GET` | `/categories/{type}` | `INCOME` or `EXPENSE` categories |
 | `PUT`, `DELETE` | `/categories/{id}` | Edit or delete a category |
-| `GET`, `POST` | `/incomes`, `/expenses` | This month's entries, or add one |
-| `PUT`, `DELETE` | `/incomes/{id}`, `/expenses/{id}` | Edit or delete an entry |
-| `GET` | `/dashboard` | Totals, recent entries and spending by category |
+| `GET`, `POST` | `/accounts` | Your accounts with balances, or add one |
+| `PUT`, `DELETE` | `/accounts/{id}` | Edit, or close an account |
+| `POST` | `/accounts/{id}/default` | Use it for new entries |
+| `POST` | `/accounts/{id}/payment-methods` | Add a debit card or UPI ID |
+| `DELETE` | `/payment-methods/{id}` | Remove one |
+| `GET`, `POST` | `/recurring` | Standing instructions, or add one |
+| `PUT`, `DELETE` | `/recurring/{id}` | Change future entries, or delete (past entries stay) |
+| `POST` | `/recurring/{id}/pause`, `/resume` | Stop for now, or start again |
+| `POST` | `/recurring/{id}/confirm`, `/skip` | Record or skip a bill that asks for its amount |
+| `GET` | `/insights/safe-to-spend` | What can be spent today, with every part of the sum |
+| `POST` | `/transactions` | Add income, an expense or a transfer; a `requestKey` sent twice saves once |
+| `PUT`, `DELETE` | `/transactions/{id}` | Edit or delete an entry |
 | `POST` | `/filter` | Search entries, in pages |
 | `GET` | `/excel/download/income`, `/excel/download/expense` | This month's entries as `.xlsx` |
 | `GET` | `/excel/download/full`, `/excel/download/filtered` | Report for chosen dates and search |
@@ -344,7 +358,7 @@ The rest (token lifetime, separate sender addresses, unsubscribe webhook, Turnst
 | Measure | How |
 |---|---|
 | Password storage | BCrypt; never returned in a response |
-| Authentication | Stateless JWT (10 hours by default) with a token version, so a password change ends other sessions |
+| Authentication | 15 minute JWT renewed by a one-time refresh token in an HttpOnly cookie; a password change ends other sessions |
 | Authorization | Data is read and changed only for the signed-in user |
 | Attempt limits | On sign-in, password change, activation, the forms that send email and report emails |
 | Bot check | Optional Cloudflare Turnstile |

@@ -6,6 +6,7 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
     const [name, setName] = useState("");
     const [type, setType] = useState("INCOME");
     const [icon, setIcon] = useState("");
+    const [limit, setLimit] = useState("");
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
@@ -13,12 +14,14 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
             setName(initialCategoryData.name || "");
             setType(initialCategoryData.type || "INCOME");
             setIcon(initialCategoryData.icon || "");
+            setLimit(initialCategoryData.monthlyLimit ? String(initialCategoryData.monthlyLimit) : "");
         }
     }, [initialCategoryData]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        const categoryData = { name: name.trim(), type, icon };
+        const categoryData = { name: name.trim(), type, icon,
+            ...(type === "EXPENSE" && { monthlyLimit: Number(limit) }) };
         if (isEditing && initialCategoryData?.id) {
             categoryData.id = initialCategoryData.id;
         }
@@ -88,6 +91,16 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
                 </div>
             )}
 
+            {type === "EXPENSE" && (
+                <div className="mb-6">
+                    <label htmlFor="categoryLimit" className="block text-sm font-medium text-gray-700 mb-2">
+                        Monthly limit (optional)
+                    </label>
+                    <input type="number" step="0.01" min="0" id="categoryLimit" value={limit}
+                           onChange={(e) => setLimit(e.target.value)} placeholder="No limit" className="field w-full"/>
+                </div>
+            )}
+
             <div className="flex justify-end gap-3 mt-6">
                 <button
                     type="submit"
@@ -108,6 +121,7 @@ AddCategoryForm.propTypes = {
         name: PropTypes.string,
         type: PropTypes.string,
         icon: PropTypes.string,
+        monthlyLimit: PropTypes.number,
     }),
     isEditing: PropTypes.bool,
 };

@@ -1,62 +1,52 @@
 package in.lakshayajain.moneymanager.controller;
 
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import in.lakshayajain.moneymanager.dto.ExpenseDTO;
 import in.lakshayajain.moneymanager.dto.FilterDTO;
-import in.lakshayajain.moneymanager.dto.IncomeDTO;
+import in.lakshayajain.moneymanager.dto.TransactionDTO;
+import in.lakshayajain.moneymanager.entity.TransactionType;
 import in.lakshayajain.moneymanager.exception.ValidationException;
-import in.lakshayajain.moneymanager.service.ExpenseService;
-import in.lakshayajain.moneymanager.service.IncomeService;
+import in.lakshayajain.moneymanager.service.TransactionService;
+import in.lakshayajain.moneymanager.util.DateRange;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Sort;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/filter")
 public class FilterController {
 
-    private final ExpenseService expenseService;
-    private final IncomeService incomeService;
+    private final TransactionService transactions;
 
     @PostMapping
-    public ResponseEntity<?> filterTransactions(@RequestBody FilterDTO filter) {
-        // Validate type field
-        if (filter.getType() == null || filter.getType().trim().isEmpty()) {
-            throw new ValidationException("type", "Filter type is required. Valid values are: 'income' or 'expense'");
-        }
-
-        // Preparing the data or validation
-        // Use start of current year as default instead of LocalDate.MIN (which PostgreSQL can't handle)
-        String keyword = filter.getKeyword() != null ? filter.getKeyword() : "";
-        String sortField = filter.getSortField() != null ? filter.getSortField() : "date";
-
-        // Validate sort field
-        if (!sortField.equals("date") && !sortField.equals("amount") && !sortField.equals("name")) {
-            throw new ValidationException("sortField", "Invalid sort field '" + sortField + "'. Valid values are: 'date', 'amount', 'name'");
-        }
-
-        Sort.Direction direction = "desc".equalsIgnoreCase(filter.getSortOrder()) ? Sort.Direction.DESC : Sort.Direction.ASC;
-        // Sorting by id too keeps pages stable when two rows have the same value.
+    public List<TransactionDTO> filter(@RequestBody FilterDTO filter) {
         int page = filter.getPage() == null ? 0 : Math.max(filter.getPage(), 0);
         int size = filter.getSize() == null ? 100 : Math.min(Math.max(filter.getSize(), 1), 500);
-        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, sortField, "id"));
+        var sorted = TransactionService.page(page, size,
+                Objects.requireNonNullElse(filter.getSortField(), "date"),
+                Objects.requireNonNullElse(filter.getSortOrder(), "asc"));
+        return transactions.search(types(filter.getType()),
+                Objects.requireNonNullElse(filter.getAccountId(), 0L),
+                DateRange.of(filter.getStartDate(), filter.getEndDate()),
+                Objects.requireNonNullElse(filter.getKeyword(), ""), sorted);
+    }
 
-        if ("income".equalsIgnoreCase(filter.getType())) {
-            List<IncomeDTO> incomes = incomeService.filterIncomes(filter.getStartDate(), filter.getEndDate(), keyword, pageable);
-            return ResponseEntity.ok(incomes);
-        } else if ("expense".equalsIgnoreCase(filter.getType())) {
-            List<ExpenseDTO> expenses = expenseService.filterExpenses(filter.getStartDate(), filter.getEndDate(), keyword, pageable);
-            return ResponseEntity.ok(expenses);
-        } else {
-            throw new ValidationException("type", "Invalid filter type '" + filter.getType() + "'. Valid values are: 'income' or 'expense'");
+    /** income, expense or transfer; nothing means every kind. */
+    static EnumSet<TransactionType> types(String type) {
+        if (type == null || type.isBlank()) {
+            return EnumSet.allOf(TransactionType.class);
+        }
+        try {
+            return EnumSet.of(TransactionType.valueOf(type.trim().toUpperCase(Locale.ROOT)));
+        } catch (IllegalArgumentException e) {
+            throw new ValidationException("type", "Invalid filter type '" + type
+                    + "'. Valid values are: 'income', 'expense', 'transfer' or empty for all");
         }
     }
 }
