@@ -10,8 +10,9 @@ const LandingPage = () => {
     // Signed in: the passbook's code and entries are fetched now, so that it opens ready.
     useEffect(() => {
         if (!signedIn) return;
-        import("./Passbook.jsx");
-        import("../util/passbookStore.js").then(({readAhead}) => readAhead());
+        // Only a head start: if it fails, opening the passbook deals with that.
+        import("./Passbook.jsx").catch(() => {});
+        import("../util/passbookStore.js").then(({readAhead}) => readAhead()).catch(() => {});
     }, [signedIn]);
 
     return (

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import PropTypes from "prop-types";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
+import {forgetSessionRanOut, noteSessionRanOut} from "../util/session.js";
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AppContext = createContext(null);
@@ -16,7 +17,11 @@ const endCookie = () => navigator.locks.request("renew", async () => {
 
 export const AppContextProvider = ({ children }) => {
     // A run-out access token still counts: the first request renews it from the refresh cookie.
-    const [token, setToken] = useState(() => localStorage.getItem("token"));
+    const [token, setToken] = useState(() => {
+        const saved = localStorage.getItem("token");
+        if (saved) forgetSessionRanOut(); // signed in, perhaps from another tab
+        return saved;
+    });
 
     const [user, setUser] = useState(() => {
         const stored = localStorage.getItem("user");
@@ -42,6 +47,7 @@ export const AppContextProvider = ({ children }) => {
     // in its useEffect dependency array — new references on every render caused
     // the effect to re-fire, triggering redundant GET /profile API calls.
     const login = useCallback((userData, jwtToken) => {
+        forgetSessionRanOut();
         setUser(userData);
         setToken(jwtToken);
         localStorage.setItem("user", JSON.stringify(userData));
@@ -72,11 +78,17 @@ export const AppContextProvider = ({ children }) => {
         return () => window.removeEventListener("online", endCookie);
     }, []);
 
+    // Signing out because the sign-in ran out, which the sign-in page then says.
+    const expireSession = useCallback(() => {
+        clearUser();
+        noteSessionRanOut();
+    }, [clearUser]);
+
     // The server refused the sign-in on a page that stays put (see axiosConfig).
     useEffect(() => {
-        window.addEventListener("session-ended", clearUser);
-        return () => window.removeEventListener("session-ended", clearUser);
-    }, [clearUser]);
+        window.addEventListener("session-ended", expireSession);
+        return () => window.removeEventListener("session-ended", expireSession);
+    }, [expireSession]);
 
     return (
         <AppContext.Provider value={{ user, token, login, updateUser, clearUser }}>

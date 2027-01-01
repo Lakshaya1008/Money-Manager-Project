@@ -4,6 +4,7 @@ import {deletesSettled} from "./deletes.js";
 import {turnSettled} from "./pageTurn.js";
 import {BASE_URL} from "./apiEndpoints.js";
 import {renewer} from "./renew.js";
+import {noteSessionRanOut} from "./session.js";
 
 const axiosConfig = axios.create({
     baseURL: BASE_URL,
@@ -63,6 +64,7 @@ export const renew = renewer({
 });
 
 const endSession = () => {
+    if (localStorage.getItem("token")) noteSessionRanOut(); // not after signing out on purpose
     localStorage.removeItem("token");
     localStorage.removeItem("user");
     if (window.location.pathname === "/home") {
