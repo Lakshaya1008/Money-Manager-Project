@@ -1,0 +1,223 @@
+package in.lakshayajain.moneymanager.service;
+
+import in.lakshayajain.moneymanager.dto.TransactionDTO;
+import in.lakshayajain.moneymanager.entity.AccountEntity;
+import in.lakshayajain.moneymanager.entity.CategoryEntity;
+import in.lakshayajain.moneymanager.entity.ProfileEntity;
+import in.lakshayajain.moneymanager.entity.TransactionEntity;
+import in.lakshayajain.moneymanager.entity.TransactionType;
+import in.lakshayajain.moneymanager.exception.ResourceNotFoundException;
+import in.lakshayajain.moneymanager.exception.ValidationException;
+import in.lakshayajain.moneymanager.repository.CategoryRepository;
+import in.lakshayajain.moneymanager.repository.TransactionRepository;
+import in.lakshayajain.moneymanager.util.DateRange;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class TransactionService {
+
+    // Downloads and the daily report load a user's entries at once, on a small server. Per type.
+    static final int MAX_ENTRIES = 10_000;
+
+    private final TransactionRepository transactions;
+    private final CategoryRepository categories;
+    private final AccountService accounts;
+    private final ProfileService profiles;
+    private final JdbcTemplate jdbc;
+    private final Clock clock;
+
+    @Transactional
+    public TransactionDTO add(TransactionDTO dto) {
+        ProfileEntity me = profiles.getCurrentProfile();
+        if (dto.requestKey() != null) { // a double tap, or a retry of a save that got through
+            Optional<TransactionEntity> done = transactions.findByProfileIdAndRequestKey(me.getId(), dto.requestKey());
+            if (done.isPresent()) {
+                return toDTO(done.get());
+            }
+        }
+        if (dto.type() == null) {
+            throw new ValidationException("type", "Type is required: income, expense or transfer");
+        }
+        if (transactions.countByProfileIdAndType(me.getId(), dto.type()) >= MAX_ENTRIES) {
+            throw new ValidationException("type", "You have reached the limit of " + MAX_ENTRIES + " "
+                    + dto.type().name().toLowerCase() + " entries. Delete some to add more.");
+        }
+        TransactionEntity entry = new TransactionEntity();
+        entry.setProfile(me);
+        entry.setType(dto.type());
+        entry.setRequestKey(dto.requestKey());
+        entry.setDate(LocalDateTime.now(clock));
+        apply(entry, dto, me);
+        return toDTO(transactions.save(entry));
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<TransactionDTO> saved(UUID requestKey) {
+        return transactions.findByProfileIdAndRequestKey(profiles.getCurrentProfile().getId(), requestKey)
+                .map(this::toDTO);
+    }
+
+    @Transactional
+    public TransactionDTO update(Long id, TransactionDTO dto) {
+        ProfileEntity me = profiles.getCurrentProfile();
+        TransactionEntity entry = mine(id, me);
+        if (dto.type() != null && dto.type() != entry.getType()) {
+            throw new ValidationException("type", "The type of an entry cannot be changed");
+        }
+        keepHistory(entry);
+        apply(entry, dto, me);
+        return toDTO(transactions.save(entry));
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        TransactionEntity entry = mine(id, profiles.getCurrentProfile());
+        keepHistory(entry);
+        transactions.delete(entry);
+    }
+
+    /** The current user's entries. An account id of 0 means any account. */
+    @Transactional(readOnly = true)
+    public List<TransactionDTO> search(Collection<TransactionType> types, long accountId, DateRange range,
+                                       String keyword, Pageable page) {
+        return transactions.search(profiles.getCurrentProfile().getId(), types, accountId, range.start(), range.end(),
+                keyword, page).stream().map(this::toDTO).toList();
+    }
+
+    /** Every entry that matches, newest first. */
+    @Transactional(readOnly = true)
+    public List<TransactionDTO> search(Collection<TransactionType> types, DateRange range, String keyword) {
+        return search(types, 0, range, keyword, Pageable.unpaged(sort("date", "desc")));
+    }
+
+    @Transactional(readOnly = true)
+    public List<TransactionDTO> thisMonth(TransactionType type) {
+        return search(EnumSet.of(type), DateRange.month(clock), "");
+    }
+
+    /** Entries of several users in one query, oldest first, for the daily report. */
+    @Transactional(readOnly = true)
+    public Map<Long, List<TransactionDTO>> byProfiles(List<Long> profileIds, DateRange range) {
+        return transactions.findForProfiles(profileIds, range.start(), range.end()).stream()
+                .collect(Collectors.groupingBy(entry -> entry.getProfile().getId(),
+                        Collectors.mapping(this::toDTO, Collectors.toList())));
+    }
+
+    /** One page, sorted as asked. Sorting by id too keeps pages stable when two rows have the same value. */
+    public static Pageable page(int page, int size, String sortField, String sortOrder) {
+        return PageRequest.of(page, size, sort(sortField, sortOrder));
+    }
+
+    public static Sort sort(String field, String order) {
+        String column = switch (field) {
+            case "date", "name" -> field;
+            case "amount" -> "shownAmount";
+            default -> throw new ValidationException("sortField",
+                    "Invalid sort field '" + field + "'. Valid values are: 'date', 'amount', 'name'");
+        };
+        Sort.Direction direction = "asc".equalsIgnoreCase(order) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        return Sort.by(direction, column, "id");
+    }
+
+    private TransactionEntity mine(Long id, ProfileEntity me) {
+        return transactions.findByIdAndProfileId(id, me.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Entry", id));
+    }
+
+    private void apply(TransactionEntity entry, TransactionDTO dto, ProfileEntity me) {
+        boolean isNew = entry.getEntries().isEmpty();
+        if (dto.name() != null || isNew) {
+            if (dto.name() == null || dto.name().isBlank()) {
+                throw new ValidationException("name", "Name is required");
+            }
+            entry.setName(dto.name().trim());
+        }
+        if (dto.icon() != null) {
+            entry.setIcon(dto.icon());
+        }
+        if (dto.date() != null) {
+            entry.setDate(dto.date());
+        }
+        if (entry.getType() != TransactionType.TRANSFER) {
+            if (dto.categoryId() != null) {
+                entry.setCategory(category(dto.categoryId(), me, entry.getType()));
+            } else if (isNew) {
+                throw new ValidationException("categoryId", "Please select a category for this entry");
+            }
+        }
+        BigDecimal amount = dto.amount() != null ? dto.amount() : isNew ? null : entry.amount();
+        if (amount == null || (dto.amount() != null && amount.signum() <= 0)) {
+            throw new ValidationException("amount", "Amount must be greater than zero");
+        }
+        AccountEntity from = dto.accountId() != null ? accounts.open(dto.accountId(), me)
+                : isNew ? accounts.defaultFor(me) : entry.from();
+        AccountEntity to = null;
+        if (entry.getType() == TransactionType.TRANSFER) {
+            to = dto.toAccountId() != null ? accounts.open(dto.toAccountId(), me) : isNew ? null : entry.to();
+            if (to == null || to.getId().equals(from.getId())) {
+                throw new ValidationException("toAccountId", "Pick two different accounts for a transfer");
+            }
+            accounts.lock(me, from, to);
+        }
+        entry.post(from, to, amount);
+    }
+
+    private CategoryEntity category(Long id, ProfileEntity me, TransactionType type) {
+        CategoryEntity category = categories.findByIdAndProfileId(id, me.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Category", id));
+        if (!category.getType().name().equals(type.name())) {
+            throw new ValidationException("categoryId", "Category '" + category.getName() + "' is not an "
+                    + type.name().toLowerCase() + " category");
+        }
+        return category;
+    }
+
+    // A transfer moves money between two places, so what it was before a change is kept.
+    private void keepHistory(TransactionEntity entry) {
+        if (entry.getType() != TransactionType.TRANSFER) {
+            return;
+        }
+        jdbc.update("""
+                INSERT INTO transaction_history (transaction_id, was)
+                SELECT t.id, to_jsonb(t) || jsonb_build_object('entries',
+                       (SELECT jsonb_agg(to_jsonb(e)) FROM account_entries e WHERE e.transaction_id = t.id))
+                FROM transactions t WHERE t.id = ?""", entry.getId());
+    }
+
+    private TransactionDTO toDTO(TransactionEntity entry) {
+        CategoryEntity category = entry.getCategory();
+        AccountEntity to = entry.to();
+        return TransactionDTO.builder()
+                .id(entry.getId())
+                .type(entry.getType())
+                .name(entry.getName())
+                .icon(entry.getIcon())
+                .categoryId(category != null ? category.getId() : null)
+                .categoryName(category != null ? category.getName() : null)
+                .amount(entry.amount())
+                .date(entry.getDate())
+                .accountId(entry.from().getId())
+                .toAccountId(to != null ? to.getId() : null)
+                .requestKey(entry.getRequestKey())
+                .createdAt(entry.getCreatedAt())
+                .build();
+    }
+}

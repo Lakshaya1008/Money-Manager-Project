@@ -9,23 +9,26 @@ import SaveStamp from "../components/SaveStamp.jsx";
 import {Charts, Totals} from "../components/Summary.jsx";
 import EditExpenseForm from "../components/EditExpenseForm.jsx";
 import EditIncomeForm from "../components/EditIncomeForm.jsx";
-import axiosConfig from "../util/axiosConfig.jsx";
+import axiosConfig, {renew} from "../util/axiosConfig.jsx";
+import {sessionEnded} from "../util/session.js";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {formatMoney} from "../util/util.js";
-import {NEW_OTHER, chooseHead, isOther, parseLine, passbookRows, sameEntry} from "../util/passbook.js";
+import {NEW_OTHER, chooseHead, isOther, openingOf, parseLine, passbookRows, sameEntry} from "../util/passbook.js";
 import {hiddenKeys, hide, sendDelete, unhide, watchHidden} from "../util/deletes.js";
-import {keep, readPassbook, recall} from "../util/passbookStore.js";
+import {keep, readPassbook, recall, signedInId} from "../util/passbookStore.js";
 import {useUser} from "../hooks/useUser.jsx";
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const deleteUrl = (e) => (e.type === "income" ? API_ENDPOINTS.DELETE_INCOME : API_ENDPOINTS.DELETE_EXPENSE)(e.id);
+const deleteUrl = (e) => API_ENDPOINTS.TRANSACTION(e.id);
 const errorText = (error, fallback) => error.response?.data?.message || fallback;
+// the account with this id is still the one signed in
+const signedInAs = (id) => signedInId() === id && !!localStorage.getItem("token");
 
 const Passbook = () => {
     useUser();
-    const [data, setData] = useState(recall); // {incomes, expenses, categories: {income, expense}}
+    const [data, setData] = useState(recall); // {entries, accounts, unbalanced, categories: {income, expense}}
     const opened = useRef(data); // the page as it opened, before any change made on it
-    const [readBy] = useState(() => localStorage.getItem("token"));
+    const [readBy] = useState(signedInId);
     const [failed, setFailed] = useState(false);
     const [line, setLine] = useState("");
     const [picks, setPicks] = useState({}); // {kind, head} when the user overrules a guess
@@ -55,8 +58,10 @@ const Passbook = () => {
         if (!p) return;
         pending.current = null;
         clearTimeout(p.timer);
+        // another tab may have renewed the token since the delete was asked for
+        const token = signedInAs(p.by) ? localStorage.getItem("token") : p.token;
         sendDelete(p.entry.key,
-            () => fetch(deleteUrl(p.entry), {method: "DELETE", keepalive: true, headers: {Authorization: `Bearer ${p.token}`}}),
+            () => fetch(deleteUrl(p.entry), {method: "DELETE", keepalive: true, headers: {Authorization: `Bearer ${token}`}}),
             () => toast.error(`Could not delete ${p.entry.name}. It is back in your passbook.`));
     };
 
@@ -65,7 +70,9 @@ const Passbook = () => {
         window.addEventListener("pagehide", sendPending);
         return () => {
             window.removeEventListener("pagehide", sendPending);
-            sendPending();
+            // turning to another page of the app can still renew the token, closing the tab cannot
+            if (signedInAs(pending.current?.by)) commitDelete();
+            else sendPending();
             clearTimeout(undoTimer.current);
         };
     }, []);
@@ -75,12 +82,12 @@ const Passbook = () => {
         if (data) keep(data, readBy);
     }, [data, readBy]);
 
-    const rows = useMemo(
-        () => (data ? passbookRows(data.incomes, data.expenses).filter((r) => !hidden.has(r.key)) : []),
+    // Hidden entries are taken out before adding up, so the balance matches the list.
+    const shown = useMemo(
+        () => (data ? passbookRows(data.entries.filter((t) => !hidden.has(String(t.id))), data.accounts) : []),
         [data, hidden]);
-    // Hidden rows are taken out before adding up, so the balance matches the list.
-    const shown = useMemo(() => passbookRows(
-        rows.filter((r) => r.type === "income"), rows.filter((r) => r.type === "expense")), [rows]);
+    // One key for one typed line: sending it twice saves it once.
+    const request = useMemo(() => ({line, picks, key: crypto.randomUUID()}), [line, picks]);
 
     const parsed = line.trim() ? parseLine(line) : null;
     const draft = parsed && !parsed.error && picks.kind ? {...parsed, type: picks.kind} : parsed;
@@ -109,7 +116,11 @@ const Passbook = () => {
         commitDelete();
         if (entry.key === printed) setPrinted("");
         hide(entry.key);
-        pending.current = {entry, token: localStorage.getItem("token"), timer: setTimeout(commitDelete, 5000)};
+        const token = localStorage.getItem("token");
+        const waiting = {entry, token, by: signedInId(), timer: setTimeout(commitDelete, 5000)};
+        pending.current = waiting;
+        // The delete sent as the page closes cannot renew, so a token about to run out is renewed now.
+        if (sessionEnded(token, Date.now() + 60000)) renew(token).then((fresh) => { waiting.token = fresh; }).catch(() => {});
         offerUndo(`Deleted ${entry.name}`, () => {
             clearTimeout(pending.current?.timer);
             pending.current = null;
@@ -133,21 +144,22 @@ const Passbook = () => {
         const sent = line;
         setSaving(true);
         try {
-            const url = draft.type === "income" ? API_ENDPOINTS.ADD_INCOME : API_ENDPOINTS.ADD_EXPENSE;
-            const {data: saved} = await axiosConfig.post(url, {
+            const {data: saved} = await axiosConfig.post(API_ENDPOINTS.TRANSACTIONS, {
+                type: draft.type,
+                requestKey: request.key,
                 name: draft.name,
                 amount: draft.amount,
                 categoryId: headId === NEW_OTHER ? await otherHead(draft.type) : headId,
                 // no date means "now" on the server
                 ...(draft.daysAgo && {date: new Date(Date.now() - 864e5).toLocaleDateString("en-CA")}),
             });
-            const entry = {...saved, type: draft.type, key: `${draft.type}-${saved.id}`};
+            const entry = {...saved, key: String(saved.id)};
             // anything typed while this was saving stays
             setLine((current) => (current === sent ? "" : current));
             setPicks((p) => (p === picks ? {} : p));
             setPrinted(entry.key);
-            const list = draft.type === "income" ? "incomes" : "expenses";
-            setData((d) => ({...d, [list]: [...d[list], saved]}));
+            // a repeat of a save that got through answers with the entry already there
+            setData((d) => ({...d, entries: [...d.entries.filter((x) => x.id !== saved.id), saved]}));
             offerUndo(`Saved ${formatMoney(draft.amount)} ${draft.name}`, () => sendDelete(entry.key,
                 () => axiosConfig.delete(deleteUrl(entry)),
                 (error) => toast.error(errorText(error, "Could not undo"))));
@@ -159,12 +171,10 @@ const Passbook = () => {
     };
 
     const saveEdit = async (changes) => {
-        const url = editing.type === "income" ? API_ENDPOINTS.UPDATE_INCOME : API_ENDPOINTS.UPDATE_EXPENSE;
-        const list = editing.type === "income" ? "incomes" : "expenses";
         try {
             // Only the edited row is replaced: reading everything again could overwrite an entry added meanwhile.
-            const {data: saved} = await axiosConfig.put(url(editing.id), changes);
-            setData((d) => ({...d, [list]: d[list].map((x) => (x.id === saved.id ? saved : x))}));
+            const {data: saved} = await axiosConfig.put(API_ENDPOINTS.TRANSACTION(editing.id), changes);
+            setData((d) => ({...d, entries: d.entries.map((x) => (x.id === saved.id ? saved : x))}));
             setEditing(null);
         } catch (error) {
             toast.error(errorText(error, "Could not save the change"));
@@ -179,7 +189,7 @@ const Passbook = () => {
                 <h1 className="text-2xl font-semibold mb-4">Passbook</h1>
                 <div className="grid gap-4 min-[1400px]:grid-cols-[minmax(0,1fr)_360px] min-[1400px]:grid-rows-[auto_1fr] items-start">
                 {data && <div className="min-[1400px]:col-start-2 min-[1400px]:row-start-1">
-                    <Totals rows={shown} />
+                    <Totals rows={shown} balance={shown[0]?.balance ?? openingOf(data.accounts)} />
                     <a href="#charts" className="inline-block py-2 text-sm underline text-purple-700 min-[1400px]:hidden">Charts</a>
                 </div>}
                 <div className="min-w-0 min-[1400px]:col-start-1 min-[1400px]:row-start-1 min-[1400px]:row-span-2">
@@ -220,6 +230,11 @@ const Passbook = () => {
                 </div>
                 </div>
 
+                {data?.unbalanced?.length > 0 && (
+                    <p role="alert" className="mt-2 border border-[#8A1C1C] text-[#8A1C1C] bg-white rounded px-3 py-2 text-sm">
+                        The balance of {data.unbalanced.join(", ")} does not match its entries. Reload the page.
+                    </p>
+                )}
                 <Book className="lg:mt-2" rows={shown} printed={printed} onEdit={setEditing} onRemove={remove}
                       top={<p className="px-3 py-2 text-[13px] text-gray-600">Newest entry first</p>}
                       message={<>

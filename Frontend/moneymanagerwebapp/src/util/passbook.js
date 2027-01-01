@@ -90,10 +90,10 @@ export function chooseHead(picked, name, categories, pastEntries) {
 export const PAGE_SIZE = 500; // the most /filter returns at once
 
 // Every entry, however old or far ahead. The dates are sent for a server that would otherwise stop at today.
-export async function allEntries(post, type) {
+export async function allEntries(post) {
     const all = [];
     for (let page = 0; ; page++) {
-        const { data } = await post({ type, startDate: "0001-01-01", endDate: "9999-12-31", sortOrder: "desc", size: PAGE_SIZE, page });
+        const { data } = await post({ startDate: "0001-01-01", endDate: "9999-12-31", sortOrder: "desc", size: PAGE_SIZE, page });
         all.push(...data);
         if (data.length < PAGE_SIZE) return all;
     }
@@ -132,22 +132,45 @@ export const shiftMonth = (month, by) => {
 
 export function monthTotals(rows, month) {
     const paise = { income: 0, expense: 0 };
-    for (const r of rows) if (r.date.startsWith(month)) paise[r.type] += Math.round(r.amount * 100);
+    // a transfer is neither money in nor money spent
+    for (const r of rows) if (r.date.startsWith(month) && r.type in paise) paise[r.type] += Math.round(r.amount * 100);
     return { income: paise.income / 100, expense: paise.expense / 100 };
 }
 
+// What an entry did to the money in the accounts shown.
+export const effect = (t, shown) =>
+    (shown.has(t.accountId) ? (t.type === "income" ? t.amount : -t.amount) : 0)
+    + (t.type === "transfer" && shown.has(t.toAccountId) ? t.amount : 0);
+
+// The accounts a page adds up: the one picked, or everything except cards.
+const shownOn = (accounts, tab) => accounts.filter((a) => (tab ? a.id === tab : a.type !== "CARD"));
+
+const openingPaise = (accounts) => accounts.reduce((sum, a) => sum + Math.round(a.openingBalance * 100), 0);
+
+export const openingOf = (accounts, tab) => openingPaise(shownOn(accounts, tab)) / 100;
+
 // Running balance is added from the oldest entry, then the list is shown newest first. Paise avoid float drift.
-export function passbookRows(incomes, expenses) {
-    const key = (e) => `${e.date.slice(0, 10)}|${e.createdAt || ""}|${String(e.id).padStart(20, "0")}`;
-    const all = [
-        ...incomes.map((e) => ({ ...e, type: "income" })),
-        ...expenses.map((e) => ({ ...e, type: "expense" })),
-    ].sort((a, b) => (key(a) < key(b) ? -1 : 1));
-    let paise = 0;
-    return all.map((e) => {
-        paise += Math.round(e.amount * 100) * (e.type === "income" ? 1 : -1);
-        return { ...e, key: `${e.type}-${e.id}`, balance: paise / 100 };
-    }).reverse();
+export function passbookRows(entries, accounts, tab) {
+    const shown = shownOn(accounts, tab);
+    const ids = new Set(shown.map((a) => a.id));
+    const order = (e) => `${e.date.slice(0, 10)}|${e.createdAt || ""}|${String(e.id).padStart(20, "0")}`;
+    let paise = openingPaise(shown);
+    return entries
+        .filter((t) => !tab || t.accountId === tab || t.toAccountId === tab)
+        .sort((a, b) => (order(a) < order(b) ? -1 : 1))
+        .map((t) => {
+            paise += Math.round(effect(t, ids) * 100);
+            return { ...t, key: String(t.id), balance: paise / 100 };
+        }).reverse();
+}
+
+// Accounts whose balance from the server is not their starting figure plus their entries.
+export function unbalanced(entries, accounts) {
+    return accounts.filter((a) => {
+        const ids = new Set([a.id]);
+        const paise = entries.reduce((sum, t) => sum + Math.round(effect(t, ids) * 100), openingPaise([a]));
+        return paise !== Math.round(a.balance * 100);
+    });
 }
 
 // The Statements "All entries" list: the passbook's own rows, so each keeps its true balance,

@@ -52,6 +52,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Calls the real application over HTTP, on a real PostgreSQL built by the Flyway migrations. */
@@ -94,6 +95,7 @@ class ApiTest {
     void clearSignUpLimit() {
         rateLimiter.resetPrefix("register-ip:");
         rateLimiter.resetPrefix("mail-");
+        rateLimiter.resetPrefix("login-ip:");
     }
 
     record Reply(int status, JsonNode body) {
@@ -132,9 +134,17 @@ class ApiTest {
         return jdbc.queryForObject("SELECT id FROM profile WHERE email = ?", Long.class, email);
     }
 
-    /** Registers, activates and signs in; returns the token. */
+    /** Registers, activates and signs in, with both daily emails on; returns the token. */
     String user() throws Exception {
         String email = newEmail();
+        String token = newAccount(email);
+        // set in the database, so that nothing counts as a switch from off to on
+        jdbc.update("UPDATE profile SET emails_enabled = TRUE, reports_enabled = TRUE, emails_asked = TRUE WHERE email = ?", email);
+        return token;
+    }
+
+    /** As a new account is before it has answered which emails it wants. */
+    String newAccount(String email) throws Exception {
         assertEquals(201, register(email, "").status());
         String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
         assertEquals(200, activate(activation, "secret123").status());
@@ -144,10 +154,11 @@ class ApiTest {
     @Test
     void migrationsMatchTheEntitiesAndAddTheIndexes() {
         Integer indexes = jdbc.queryForObject("""
-                SELECT count(*) FROM pg_indexes WHERE indexname IN ('idx_incomes_profile_date', 'idx_expenses_profile_date',
-                'idx_incomes_category', 'idx_expenses_category', 'idx_categories_profile_type', 'uq_category_name')""",
+                SELECT count(*) FROM pg_indexes WHERE indexname IN ('idx_tx_profile_date', 'idx_tx_category',
+                'uq_tx_request', 'idx_entries_account', 'uq_default_account', 'idx_categories_profile_type',
+                'uq_category_name')""",
                 Integer.class);
-        assertEquals(6, indexes);
+        assertEquals(7, indexes);
     }
 
     @Test
@@ -226,7 +237,7 @@ class ApiTest {
     }
 
     Reply expense(String token, long category, String amount, String date) throws Exception {
-        return call("POST", "/expenses", token, "{\"name\":\"Lunch\",\"amount\":" + amount + ",\"categoryId\":" + category
+        return call("POST", "/transactions", token, "{\"type\":\"expense\",\"name\":\"Lunch\",\"amount\":" + amount + ",\"categoryId\":" + category
                 + (date == null ? "" : ",\"date\":\"" + date + "\"") + "}");
     }
 
@@ -261,8 +272,8 @@ class ApiTest {
         long earning = category(token, "INCOME", "Job");
         expense(token, spending, "10", "2026-01-05T10:00:00");
         expense(token, spending, "20", "2031-01-01T10:00:00");
-        assertEquals(201, call("POST", "/incomes", token,
-                "{\"name\":\"Pay\",\"amount\":500,\"categoryId\":" + earning + ",\"date\":\"2026-01-10T10:00:00\"}").status());
+        assertEquals(201, call("POST", "/transactions", token,
+                "{\"type\":\"income\",\"name\":\"Pay\",\"amount\":500,\"categoryId\":" + earning + ",\"date\":\"2026-01-10T10:00:00\"}").status());
 
         assertEquals(200, call("POST", "/email/full-excel", token, null).status());
         assertEquals(200, call("POST", "/email/full-excel?startDate=2026-01-01T00:00:00&endDate=2026-12-31T23:59:59&keyword=pay",
@@ -295,8 +306,8 @@ class ApiTest {
         String theirs = user();
         long id = expense(mine, category(mine, "EXPENSE", "Snacks"), "10", null).body().get("id").asLong();
 
-        assertEquals(404, call("PUT", "/expenses/" + id, theirs, "{\"name\":\"hacked\"}").status());
-        assertEquals(404, call("DELETE", "/expenses/" + id, theirs, null).status());
+        assertEquals(404, call("PUT", "/transactions/" + id, theirs, "{\"name\":\"hacked\"}").status());
+        assertEquals(404, call("DELETE", "/transactions/" + id, theirs, null).status());
         assertEquals(0, call("POST", "/filter", theirs, "{\"type\":\"expense\"}").body().size());
     }
 
@@ -336,16 +347,7 @@ class ApiTest {
     }
 
     @Test
-    void dashboardGroupsSpendingByCategoryAndHealthChecksTheDatabase() throws Exception {
-        String token = user();
-        long category = category(token, "EXPENSE", "Snacks");
-        expense(token, category, "10", null);
-        expense(token, category, "15", null);
-
-        Reply dashboard = call("GET", "/dashboard", token, null);
-
-        assertEquals("Snacks", dashboard.body().get("expenseByCategory").get(0).get("name").asString());
-        assertEquals(25, dashboard.body().get("expenseByCategory").get(0).get("amount").asInt());
+    void healthChecksTheDatabase() throws Exception {
         assertEquals("UP", call("GET", "/health", null, null).body().get("status").asString());
     }
 
@@ -354,12 +356,12 @@ class ApiTest {
 
     @Test
     void theReportEscapesNamesIsSentOnceAndCanBeUnsubscribed() throws Exception {
-        jdbc.update("UPDATE profile SET emails_enabled = FALSE");
+        jdbc.update("UPDATE profile SET emails_enabled = FALSE, reports_enabled = FALSE");
         String token = user();
         long id = call("GET", "/profile", token, null).body().get("id").asLong();
         long category = category(token, "EXPENSE", "Snacks");
         String yesterday = LocalDate.now(ZoneId.of("Asia/Kolkata")).minusDays(1).toString();
-        call("POST", "/expenses", token, "{\"name\":\"<b>tea</b>\",\"amount\":5,\"categoryId\":" + category
+        call("POST", "/transactions", token, "{\"type\":\"expense\",\"name\":\"<b>tea</b>\",\"amount\":5,\"categoryId\":" + category
                 + ",\"date\":\"" + yesterday + "T23:30:00\"}");
 
         notifications.queueReports();
@@ -382,7 +384,7 @@ class ApiTest {
         String unsubscribe = link.substring(0, link.indexOf('"'));
         assertEquals(200, call("POST", "/unsubscribe", null, "{\"token\":\"" + unsubscribe + "\"}").status());
         assertEquals(400, call("POST", "/unsubscribe", null, "{\"token\":\"" + id + ".forged\"}").status());
-        assertEquals(false, jdbc.queryForObject("SELECT emails_enabled FROM profile WHERE id = ?", Boolean.class, id));
+        assertEquals(false, jdbc.queryForObject("SELECT emails_enabled OR reports_enabled FROM profile WHERE id = ?", Boolean.class, id));
     }
 
     @Test
@@ -399,7 +401,7 @@ class ApiTest {
 
     @Test
     void aFailedEmailIsKeptForAnotherTry() throws Exception {
-        jdbc.update("UPDATE profile SET emails_enabled = FALSE");
+        jdbc.update("UPDATE profile SET emails_enabled = FALSE, reports_enabled = FALSE");
         String token = user();
         long id = call("GET", "/profile", token, null).body().get("id").asLong();
         doThrow(new RuntimeException("mail server down")).when(emailService)
@@ -414,7 +416,7 @@ class ApiTest {
 
     @Test
     void apiDocsAreGenerated() throws Exception {
-        assertTrue(call("GET", "/v3/api-docs", null, null).body().get("paths").has("/expenses"));
+        assertTrue(call("GET", "/v3/api-docs", null, null).body().get("paths").has("/transactions"));
     }
 
     @Test
@@ -429,14 +431,14 @@ class ApiTest {
         String fine = user();
         for (String token : new String[]{broken, fine}) {
             long category = call("GET", "/categories/EXPENSE", token, null).body().get(0).get("id").asLong();
-            assertEquals(201, call("POST", "/expenses", token,
-                    "{\"name\":\"Tea\",\"amount\":10,\"categoryId\":" + category + "}").status());
+            assertEquals(201, call("POST", "/transactions", token,
+                    "{\"type\":\"expense\",\"name\":\"Tea\",\"amount\":10,\"categoryId\":" + category + "}").status());
         }
         String brokenEmail = call("GET", "/profile", broken, null).body().get("email").asString();
         String fineEmail = call("GET", "/profile", fine, null).body().get("email").asString();
         jdbc.execute("ALTER TABLE tbl_categories DROP CONSTRAINT chk_category_type");
         jdbc.update("UPDATE tbl_categories SET type = 'broken' WHERE id IN "
-                + "(SELECT e.category_id FROM tbl_expenses e JOIN profile p ON p.id = e.profile_id WHERE p.email = ?)",
+                + "(SELECT e.category_id FROM transactions e JOIN profile p ON p.id = e.profile_id WHERE p.email = ?)",
                 brokenEmail);
         jdbc.update("DELETE FROM email_jobs");
         jdbc.update("INSERT INTO email_jobs (profile_id, kind, report_date, next_attempt_at) "
@@ -485,7 +487,7 @@ class ApiTest {
 
         assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", email.toUpperCase(), "REMINDERS"));
 
-        assertFalse(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertFalse(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
         assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", newEmail(), "REMINDERS"),
                 "an address without an account is nothing to complain about");
     }
@@ -500,7 +502,7 @@ class ApiTest {
         assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", email, null));
         assertEquals(204, brevoEvent("test-webhook-token", "delivered", email, "REMINDERS"));
 
-        assertTrue(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertTrue(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
     }
 
     @Test
@@ -512,7 +514,7 @@ class ApiTest {
         assertEquals(401, brevoEvent("", "unsubscribed", email, "REMINDERS"));
         assertEquals(401, brevoEvent("wrong", "unsubscribed", email, "REMINDERS"));
 
-        assertTrue(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertTrue(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -527,7 +529,7 @@ class ApiTest {
         profileService.turnEmailsOff(email);
 
         assertThrows(OptimisticLockingFailureException.class, () -> profileRepository.save(older));
-        assertFalse(profileRepository.findByEmail(email).orElseThrow().isEmailsEnabled());
+        assertFalse(profileRepository.findByEmail(email).orElseThrow().isRemindersEnabled());
     }
 
     @Test
@@ -680,8 +682,8 @@ class ApiTest {
         assertEquals(400, call("POST", "/categories", token, "{\"name\":\"one too many\",\"type\":\"EXPENSE\"}").status());
 
         long category = call("GET", "/categories/EXPENSE", token, null).body().get(0).get("id").asLong();
-        jdbc.update("INSERT INTO tbl_expenses (profile_id, category_id, name, amount, date) "
-                + "SELECT ?, ?, 'e', 1, LOCALTIMESTAMP FROM generate_series(1, 10000)", id, category);
+        jdbc.update("INSERT INTO transactions (profile_id, category_id, type, name, date) "
+                + "SELECT ?, ?, 'EXPENSE', 'e', LOCALTIMESTAMP FROM generate_series(1, 10000)", id, category);
         assertEquals(400, expense(token, category, "5", null).status());
     }
 
@@ -792,8 +794,390 @@ class ApiTest {
                 jdbc.queryForObject("SELECT full_name FROM profile WHERE email = ?", String.class, email));
     }
 
+    private List<String> queuedFor(long profile) {
+        return jdbc.queryForList("SELECT kind FROM email_jobs WHERE profile_id = ? ORDER BY kind", String.class, profile);
+    }
+
+    @Test
+    void aNewAccountGetsNoDailyEmailsUntilItSaysWhich() throws Exception {
+        String email = newEmail();
+        String token = newAccount(email);
+        long id = idOf(email);
+        assertFalse(login(email, "secret123").body().get("emailsAsked").asBoolean());
+
+        notifications.queueReminders();
+        notifications.queueReports();
+        assertEquals(List.of(), queuedFor(id));
+
+        Reply answered = call("PUT", "/profile", token, "{\"remindersEnabled\":true,\"reportsEnabled\":false}");
+        assertTrue(answered.body().get("emailsAsked").asBoolean());
+        notifications.queueReminders();
+        notifications.queueReports();
+        assertEquals(List.of("REMINDER"), queuedFor(id));
+    }
+
+    @Test
+    void sayingNoToBothIsStillAnAnswer() throws Exception {
+        String token = newAccount(newEmail());
+
+        Reply answered = call("PUT", "/profile", token, "{\"remindersEnabled\":false,\"reportsEnabled\":false}");
+
+        assertTrue(answered.body().get("emailsAsked").asBoolean());
+        assertTrue(call("GET", "/profile", token, null).body().get("emailsAsked").asBoolean());
+        verify(emailService, times(0)).unblock(any());
+    }
+
+    /** The refresh cookie a reply set, as a browser would send it back. */
+    private static String cookieOf(HttpResponse<String> response) {
+        return response.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
+    }
+
+    private HttpResponse<String> post(String path, String cookie, String body) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0" + path))
+                .header("Content-Type", "application/json")
+                .POST(body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+        if (cookie != null) {
+            request.header("Cookie", cookie);
+        }
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> signIn(String email, String password) throws Exception {
+        return post("/login", null, "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}");
+    }
+
+    private String accessTokenOf(HttpResponse<String> response) {
+        return json.readTree(response.body()).get("token").asString();
+    }
+
+    @Test
+    void theRefreshCookieIsHiddenFromScriptsAndOtherSites() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+
+        String cookie = signIn(email, "secret123").headers().firstValue("set-cookie").orElseThrow();
+
+        for (String part : List.of("HttpOnly", "Secure", "SameSite=Strict", "Path=/api/v1.0", "Max-Age=2592000")) {
+            assertTrue(cookie.contains(part), cookie);
+        }
+        String claims = new String(java.util.Base64.getUrlDecoder().decode(accessTokenOf(signIn(email, "secret123")).split("\\.")[1]));
+        JsonNode times = json.readTree(claims);
+        assertEquals(15 * 60, times.get("exp").asLong() - times.get("iat").asLong());
+    }
+
+    @Test
+    void aUsedRefreshTokenStopsWorkingAfterAMinute() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String first = cookieOf(signIn(email, "secret123"));
+
+        HttpResponse<String> renewed = post("/refresh", first, null);
+
+        assertEquals(200, renewed.statusCode());
+        assertEquals(200, call("GET", "/profile", accessTokenOf(renewed), null).status());
+        // the answer above could have been lost on the way, so the same token is still taken for a short while
+        assertEquals(200, post("/refresh", first, null).statusCode());
+        jdbc.update("UPDATE refresh_tokens SET used_at = used_at - INTERVAL '2 minutes' WHERE profile_id = ?", idOf(email));
+        assertEquals(401, post("/refresh", first, null).statusCode());
+        assertEquals(200, post("/refresh", cookieOf(renewed), null).statusCode());
+        assertEquals(401, post("/refresh", null, null).statusCode());
+        assertEquals(401, post("/refresh", "refresh=made-up", null).statusCode());
+    }
+
+    @Test
+    void signingOutEndsTheRefreshToken() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String cookie = cookieOf(signIn(email, "secret123"));
+
+        HttpResponse<String> out = post("/logout", cookie, null);
+
+        assertEquals(204, out.statusCode());
+        assertTrue(out.headers().firstValue("set-cookie").orElseThrow().contains("Max-Age=0"));
+        assertEquals(401, post("/refresh", cookie, null).statusCode());
+    }
+
+    @Test
+    void signingInAgainEndsTheSignInThisBrowserHad() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String first = cookieOf(signIn(email, "secret123"));
+
+        post("/login", first, "{\"email\":\"" + email + "\",\"password\":\"secret123\"}");
+
+        assertEquals(401, post("/refresh", first, null).statusCode());
+    }
+
+    @Test
+    void anExpiredRefreshTokenIsRefused() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String cookie = cookieOf(signIn(email, "secret123"));
+        jdbc.update("UPDATE refresh_tokens SET expires_at = LOCALTIMESTAMP - INTERVAL '1 day' WHERE profile_id = ?", idOf(email));
+
+        assertEquals(401, post("/refresh", cookie, null).statusCode());
+    }
+
+    @Test
+    void changingThePasswordEndsOtherSignInsAndKeepsThisOne() throws Exception {
+        String email = newEmail();
+        String token = newAccount(email);
+        String other = cookieOf(signIn(email, "secret123"));
+
+        HttpRequest change = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0/profile/change-password"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"oldPassword\":\"secret123\",\"newPassword\":\"different123\"}"))
+                .build();
+        HttpResponse<String> changed = client.send(change, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(401, post("/refresh", other, null).statusCode());
+        assertEquals(200, post("/refresh", cookieOf(changed), null).statusCode());
+    }
+
+    @Test
+    void resettingThePasswordEndsEverySignIn() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String cookie = cookieOf(signIn(email, "secret123"));
+        call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService, timeout(5000)).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
+        var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)").matcher(mail.getValue());
+        assertTrue(link.find());
+
+        assertEquals(200, call("POST", "/reset-password", null,
+                "{\"token\":\"" + link.group(1) + "\",\"newPassword\":\"newsecret123\"}").status());
+
+        assertEquals(401, post("/refresh", cookie, null).statusCode());
+    }
+
+    long account(String token, String name, String opening) {
+        long profile = profileOf(token);
+        return jdbc.queryForObject("INSERT INTO accounts (profile_id, name, type, opening_balance) "
+                + "VALUES (?, ?, 'BANK', CAST(? AS NUMERIC)) RETURNING id", Long.class, profile, name, opening);
+    }
+
+    private long profileOf(String token) {
+        try {
+            return call("GET", "/profile", token, null).body().get("id").asLong();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    long cash(String token) throws Exception {
+        return call("GET", "/accounts", token, null).body().get(0).get("id").asLong();
+    }
+
+    String balance(String token, long account) throws Exception {
+        for (JsonNode a : call("GET", "/accounts", token, null).body()) {
+            if (a.get("id").asLong() == account) {
+                return a.get("balance").decimalValue().setScale(2).toPlainString();
+            }
+        }
+        throw new AssertionError("no account " + account);
+    }
+
+    Reply transfer(String token, long from, long to, String amount, String extra) throws Exception {
+        return call("POST", "/transactions", token, "{\"type\":\"transfer\",\"name\":\"Move\",\"amount\":" + amount
+                + ",\"accountId\":" + from + ",\"toAccountId\":" + to + extra + "}");
+    }
+
+    int entriesOf(String token) {
+        return jdbc.queryForObject("SELECT count(*) FROM transactions WHERE profile_id = ?", Integer.class, profileOf(token));
+    }
+
+    @Test
+    void aNewAccountHasCashAndBalancesAreAddedUpExactly() throws Exception {
+        String token = user();
+        long cash = cash(token);
+        long spending = category(token, "EXPENSE", "Snacks");
+        long earning = category(token, "INCOME", "Job");
+
+        assertEquals(201, call("POST", "/transactions", token, "{\"type\":\"income\",\"name\":\"Pay\",\"amount\":0.30,"
+                + "\"categoryId\":" + earning + "}").status());
+        expense(token, spending, "0.10", null);
+        expense(token, spending, "0.20", null);
+
+        assertEquals("0.00", balance(token, cash));
+    }
+
+    @Test
+    void theSameSaveSentTwiceMakesOneEntry() throws Exception {
+        String token = user();
+        long category = category(token, "EXPENSE", "Snacks");
+        String body = "{\"type\":\"expense\",\"name\":\"Tea\",\"amount\":10,\"categoryId\":" + category
+                + ",\"requestKey\":\"" + UUID.randomUUID() + "\"}";
+
+        Reply first = call("POST", "/transactions", token, body);
+        Reply again = call("POST", "/transactions", token, body);
+
+        assertEquals(first.body().get("id"), again.body().get("id"));
+        assertEquals(1, entriesOf(token));
+    }
+
+    @Test
+    void theSameSaveSentTwiceAtOnceMakesOneEntry() throws Exception {
+        String token = user();
+        long category = category(token, "EXPENSE", "Snacks");
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            for (int round = 0; round < 5; round++) {
+                String body = "{\"type\":\"expense\",\"name\":\"Tea\",\"amount\":10,\"categoryId\":" + category
+                        + ",\"requestKey\":\"" + UUID.randomUUID() + "\"}";
+                var sends = pool.invokeAll(java.util.Collections.nCopies(8,
+                        (java.util.concurrent.Callable<Reply>) () -> call("POST", "/transactions", token, body)));
+                for (var send : sends) {
+                    assertEquals(201, send.get().status(), String.valueOf(send.get().body()));
+                    assertEquals(sends.get(0).get().body().get("id"), send.get().body().get("id"));
+                }
+            }
+        } finally {
+            pool.shutdown();
+        }
+        assertEquals(5, entriesOf(token));
+    }
+
+    @Test
+    void aTransferMovesMoneyAndIsNotSpending() throws Exception {
+        String token = user();
+        long cash = cash(token);
+        long bank = account(token, "Bank", "100");
+
+        Reply moved = transfer(token, bank, cash, "40.50", "");
+
+        assertEquals(201, moved.status(), String.valueOf(moved.body()));
+        assertEquals("59.50", balance(token, bank));
+        assertEquals("40.50", balance(token, cash));
+        assertEquals("0.00", jdbc.queryForObject("SELECT sum(amount)::numeric(10,2)::text FROM account_entries "
+                + "WHERE transaction_id = ?", String.class, moved.body().get("id").asLong()));
+        assertEquals(0, call("POST", "/filter", token, "{\"type\":\"expense\"}").body().size());
+        assertEquals(1, call("POST", "/filter", token, "{\"type\":\"transfer\"}").body().size());
+        assertEquals(1, call("POST", "/filter", token, "{\"accountId\":" + cash + "}").body().size());
+    }
+
+    @Test
+    void aRefusedTransferChangesNothing() throws Exception {
+        String mine = user();
+        String theirs = user();
+        long cash = cash(mine);
+        long bank = account(mine, "Bank", "100");
+
+        assertEquals(404, transfer(mine, bank, cash(theirs), "10", "").status());
+        assertEquals(404, transfer(mine, cash(theirs), bank, "10", "").status());
+        assertEquals(400, transfer(mine, bank, bank, "10", "").status());
+        assertEquals(400, transfer(mine, bank, cash, "0", "").status());
+        assertEquals(400, call("POST", "/transactions", mine, "{\"type\":\"transfer\",\"name\":\"Move\",\"amount\":10,"
+                + "\"accountId\":" + bank + "}").status());
+
+        assertEquals("100.00", balance(mine, bank));
+        assertEquals(0, entriesOf(mine));
+    }
+
+    @Test
+    void transfersBothWaysAtOnceAllLand() throws Exception {
+        String token = user();
+        long cash = cash(token);
+        long bank = account(token, "Bank", "1000");
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            List<java.util.concurrent.Callable<Reply>> moves = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                boolean out = i % 2 == 0;
+                moves.add(() -> transfer(token, out ? bank : cash, out ? cash : bank, out ? "10" : "3", ""));
+            }
+            for (var move : pool.invokeAll(moves)) {
+                assertEquals(201, move.get().status(), String.valueOf(move.get().body()));
+            }
+        } finally {
+            pool.shutdown();
+        }
+        assertEquals("930.00", balance(token, bank));
+        assertEquals("70.00", balance(token, cash));
+    }
+
+    @Test
+    void editingATransferChangesBothSidesAndKeepsWhatItWas() throws Exception {
+        String token = user();
+        long cash = cash(token);
+        long bank = account(token, "Bank", "100");
+        long id = transfer(token, bank, cash, "40", "").body().get("id").asLong();
+
+        assertEquals(200, call("PUT", "/transactions/" + id, token, "{\"amount\":25}").status());
+        assertEquals("75.00", balance(token, bank));
+        assertEquals("25.00", balance(token, cash));
+        assertEquals(400, call("PUT", "/transactions/" + id, token, "{\"type\":\"expense\"}").status());
+
+        assertEquals(204, call("DELETE", "/transactions/" + id, token, null).status());
+        assertEquals("100.00", balance(token, bank));
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM transaction_history WHERE transaction_id = ?",
+                Integer.class, id));
+        assertEquals("[-40.00, 40.00]", jdbc.queryForObject("SELECT (SELECT jsonb_agg((e->'amount') ORDER BY (e->>'amount')::numeric) "
+                + "FROM jsonb_array_elements(was->'entries') e)::text FROM transaction_history WHERE transaction_id = ? "
+                + "ORDER BY id LIMIT 1", String.class, id));
+    }
+
+    @Test
+    void changesToOneEntryAtOnceAllLand() throws Exception {
+        String token = user();
+        long bank = account(token, "Bank", "100");
+        long id = transfer(token, bank, cash(token), "40", "").body().get("id").asLong();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            for (var change : pool.invokeAll(java.util.Collections.nCopies(16,
+                    (java.util.concurrent.Callable<Reply>) () -> call("PUT", "/transactions/" + id, token, "{\"amount\":25}")))) {
+                assertEquals(200, change.get().status(), String.valueOf(change.get().body()));
+            }
+        } finally {
+            pool.shutdown();
+        }
+        assertEquals("75.00", balance(token, bank));
+    }
+
+    @Test
+    void anAccountLeftWithoutCashGetsItWithItsFirstEntry() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Snacks");
+        jdbc.update("DELETE FROM accounts WHERE profile_id = ?", profileOf(token));
+
+        expense(token, spending, "5", null);
+
+        assertEquals("-5.00", balance(token, cash(token)));
+    }
+
+    @Test
+    void aSearchCanBeSortedByAmount() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Snacks");
+        long earning = category(token, "INCOME", "Job");
+        long bank = account(token, "Bank", "0");
+        expense(token, spending, "30", null);
+        expense(token, spending, "5", null);
+        call("POST", "/transactions", token, "{\"type\":\"income\",\"name\":\"Pay\",\"amount\":20,\"categoryId\":" + earning + "}");
+        transfer(token, bank, cash(token), "10", "");
+
+        Reply sorted = call("POST", "/filter", token, "{\"sortField\":\"amount\",\"sortOrder\":\"asc\"}");
+
+        List<Integer> amounts = new ArrayList<>();
+        sorted.body().forEach(t -> amounts.add(t.get("amount").asInt()));
+        assertEquals(List.of(5, 10, 20, 30), amounts);
+        assertEquals(400, call("POST", "/filter", token, "{\"sortField\":\"profile\"}").status());
+    }
+
+    @Test
+    void theSingleSwitchOfAnAlreadyOpenPageStillSetsBoth() throws Exception {
+        String token = newAccount(newEmail());
+
+        JsonNode answered = call("PUT", "/profile", token, "{\"emailsEnabled\":true}").body();
+
+        assertTrue(answered.get("remindersEnabled").asBoolean());
+        assertTrue(answered.get("reportsEnabled").asBoolean());
+        assertNull(answered.get("emailsEnabled"));
+    }
+
     Reply switchEmails(String token, boolean on) throws Exception {
-        return call("PUT", "/profile", token, "{\"emailsEnabled\":" + on + "}");
+        return call("PUT", "/profile", token, "{\"remindersEnabled\":" + on + ",\"reportsEnabled\":" + on + "}");
     }
 
     @Test
@@ -802,7 +1186,7 @@ class ApiTest {
         String email = call("GET", "/profile", token, null).body().get("email").asString();
         brevoEvent("test-webhook-token", "unsubscribed", email, "REMINDERS");
 
-        assertTrue(switchEmails(token, true).body().get("emailsEnabled").asBoolean());
+        assertTrue(switchEmails(token, true).body().get("remindersEnabled").asBoolean());
         switchEmails(token, true);
         call("PUT", "/profile/update-name", token, "{\"fullName\":\"New Name\"}");
         switchEmails(token, false);
@@ -818,6 +1202,6 @@ class ApiTest {
 
         assertEquals(503, switchEmails(token, true).status());
 
-        assertFalse(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertFalse(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
     }
 }

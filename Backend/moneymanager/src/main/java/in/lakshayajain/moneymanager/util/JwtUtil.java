@@ -24,8 +24,9 @@ public class JwtUtil {
     @Value("${jwt.secret}")
     private String secret;
 
-    @Value("${jwt.expiration.hours:10}")
-    private int expirationHours;
+    /** Short, because a stolen access token cannot be taken back; the refresh cookie renews it. */
+    @Value("${jwt.expiration.minutes:15}")
+    private int expirationMinutes;
 
     /** SHA-256 of the example secrets once published in this repository: anyone can sign tokens with them. */
     private static final Set<String> PUBLISHED_SECRETS = Set.of(
@@ -94,7 +95,7 @@ public class JwtUtil {
     }
 
     public String generateToken(String email, int version) {
-        long expirationMillis = (long) expirationHours * 60 * 60 * 1000;
+        long expirationMillis = (long) expirationMinutes * 60 * 1000;
         return Jwts.builder()
                 .subject(email)
                 .claim("ver", version)
