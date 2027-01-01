@@ -285,7 +285,13 @@ When `TURNSTILE_SECRET_KEY` is set, `/register`, `/forgot-password` and `/resend
 | `PUT` | `/categories/{id}` | Update a category |
 | `DELETE` | `/categories/{id}` | Delete a category that has no entries |
 | **Entries and accounts** |||
-| `GET` | `/accounts` | Your accounts and their balances |
+| `GET` | `/accounts` | Your accounts, their balances, cards and UPI IDs |
+| `POST` | `/accounts` | Add a cash, bank, wallet or card account (30 at most) |
+| `PUT` | `/accounts/{id}` | Change name, last 4 digits, credit limit or today's balance |
+| `DELETE` | `/accounts/{id}` | Close an account with entries, or remove an unused one; not the default |
+| `POST` | `/accounts/{id}/default` | Use it for new entries |
+| `POST` | `/accounts/{id}/payment-methods` | Add a debit card (last 4 digits only) or UPI ID |
+| `DELETE` | `/payment-methods/{id}` | Remove one |
 | `POST` | `/transactions` | Add `income`, `expense` or `transfer` (with `toAccountId`); a `requestKey` sent twice saves once |
 | `PUT` | `/transactions/{id}` | Change only what is sent |
 | `DELETE` | `/transactions/{id}` | Delete an entry |

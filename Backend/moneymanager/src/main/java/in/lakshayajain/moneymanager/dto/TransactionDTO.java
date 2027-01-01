@@ -27,6 +27,7 @@ public record TransactionDTO(
         @JsonDeserialize(using = FlexibleLocalDateTimeDeserializer.class) LocalDateTime date,
         Long accountId,
         Long toAccountId,
+        Long paymentMethodId, // 0 in a request takes it off
         UUID requestKey,
         LocalDateTime createdAt) {
 }

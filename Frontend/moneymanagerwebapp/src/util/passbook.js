@@ -154,13 +154,21 @@ export function passbookRows(entries, accounts, tab) {
     const shown = shownOn(accounts, tab);
     const ids = new Set(shown.map((a) => a.id));
     const order = (e) => `${e.date.slice(0, 10)}|${e.createdAt || ""}|${String(e.id).padStart(20, "0")}`;
+    const names = new Map(accounts.map((a) => [a.id, a.name]));
     let paise = openingPaise(shown);
     return entries
         .filter((t) => !tab || t.accountId === tab || t.toAccountId === tab)
         .sort((a, b) => (order(a) < order(b) ? -1 : 1))
         .map((t) => {
             paise += Math.round(effect(t, ids) * 100);
-            return { ...t, key: String(t.id), balance: paise / 100 };
+            return {
+                ...t, key: String(t.id), balance: paise / 100,
+                // a transfer has no head: where it went takes that place, and it is money in for the receiving tab
+                ...(t.type === "transfer" && {
+                    categoryName: `${names.get(t.accountId)} to ${names.get(t.toAccountId)}`,
+                    incoming: t.toAccountId === tab,
+                }),
+            };
         }).reverse();
 }
 
@@ -185,4 +193,23 @@ export function statementRows(rows, { keyword = "", startDate, endDate, sortFiel
     if (sortField === "amount") found.sort((a, b) => a.amount - b.amount);
     if (sortField === "name") found.sort((a, b) => a.name.localeCompare(b.name));
     return sortOrder === "desc" ? found.reverse() : found;
+}
+
+export const accountLabel = (a) => (a.last4 ? `${a.name} ••${a.last4}` : a.name);
+
+// Where money can be paid from or into: each open account, then its cards and UPI IDs.
+// A closed account stays listed only for an entry that is already on it (keep).
+export function sources(accounts, keep) {
+    return accounts.filter((a) => !a.archived || a.id === keep).flatMap((a) => [
+        {value: `${a.id}:0`, accountId: a.id, paymentMethodId: 0, label: accountLabel(a)},
+        ...a.paymentMethods.map((m) => ({value: `${a.id}:${m.id}`, accountId: a.id, paymentMethodId: m.id,
+            label: `${a.name} · ${accountLabel({name: m.label, last4: m.last4})}`})),
+    ]);
+}
+
+// One key for one thing to save: sending it again after a failure saves it once. Empty the ref once saved.
+export function keyFor(ref, body) {
+    const json = JSON.stringify(body);
+    if (ref.current?.json !== json) ref.current = {json, key: crypto.randomUUID()};
+    return ref.current.key;
 }

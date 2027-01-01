@@ -1,7 +1,7 @@
 import {gsap} from "gsap";
 
 // The order of the pages in the book, as in the menu.
-const ORDER = ["/profile", "/dashboard", "/category", "/filter", "/about"];
+const ORDER = ["/profile", "/dashboard", "/accounts", "/category", "/filter", "/about"];
 const DEPTH = 2800;
 const SHADOW = "0 0 32px rgb(18 50 88 / .35)";
 const LONGEST = 2000; // ms: nothing waits on a turn for longer, as when the tab is hidden and no frames run

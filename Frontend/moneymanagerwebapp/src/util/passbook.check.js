@@ -1,6 +1,6 @@
 // Run: node src/util/passbook.check.js
 import assert from "node:assert/strict";
-import { NEW_OTHER, accountNumber, allEntries, chooseHead, columnsFit, guessCategory, moneyColumns, monthTotals,
+import { NEW_OTHER, accountNumber, keyFor, sources, allEntries, chooseHead, columnsFit, guessCategory, moneyColumns, monthTotals,
     openingOf, parseLine, passbookRows, sameEntry, shiftMonth, spendingByHead, statementRows, unbalanced } from "./passbook.js";
 import { deletesSettled, hiddenKeys, hide, sendDelete, unhide, watchHidden } from "./deletes.js";
 
@@ -186,3 +186,18 @@ unhide("income-1");
 assert.ok(!hiddenKeys().has("income-1"));
 stop();
 console.log("passbook check ok");
+
+// a transfer says where it went, and is money in on the receiving account's tab
+const [sent] = passbookRows([...moves], accounts, 2);
+assert.equal(sent.categoryName, `${accounts[1].name} to ${accounts[0].name}`);
+// an open account and its cards can be picked; a closed one only for an entry already on it
+const wallet = [{id: 1, name: "HDFC", last4: "1234", paymentMethods: [{id: 7, label: "Debit card", last4: "8890"}]},
+    {id: 2, name: "Old", archived: true, paymentMethods: []}];
+assert.deepEqual(sources(wallet).map((s) => [s.value, s.label]),
+    [["1:0", "HDFC ••1234"], ["1:7", "HDFC · Debit card ••8890"]]);
+assert.equal(sources(wallet, 2).length, 3);
+// the same thing sent again keeps its key; a changed one gets a new key
+const ref = {};
+const first = keyFor(ref, {amount: 1});
+assert.equal(keyFor(ref, {amount: 1}), first);
+assert.notEqual(keyFor(ref, {amount: 2}), first);

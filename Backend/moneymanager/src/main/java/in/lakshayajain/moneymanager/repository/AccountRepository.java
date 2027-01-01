@@ -19,6 +19,8 @@ public interface AccountRepository extends JpaRepository<AccountEntity, Long> {
 
     boolean existsByProfileId(Long profileId);
 
+    long countByProfileId(Long profileId);
+
     /** Lowest id first, so that two transfers at once cannot wait for each other. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from AccountEntity a where a.profile.id = :me and a.id in :ids order by a.id")

@@ -48,6 +48,9 @@ public class TransactionEntity {
 
     private UUID requestKey;
 
+    /** The debit card or UPI ID used, if one was picked. */
+    private Long paymentMethodId;
+
     @Column(updatable = false)
     @CreationTimestamp
     private LocalDateTime createdAt;

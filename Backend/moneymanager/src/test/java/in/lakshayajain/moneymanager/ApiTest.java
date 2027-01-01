@@ -237,8 +237,12 @@ class ApiTest {
     }
 
     Reply expense(String token, long category, String amount, String date) throws Exception {
+        return expense(token, category, amount, date, "");
+    }
+
+    Reply expense(String token, long category, String amount, String date, String extra) throws Exception {
         return call("POST", "/transactions", token, "{\"type\":\"expense\",\"name\":\"Lunch\",\"amount\":" + amount + ",\"categoryId\":" + category
-                + (date == null ? "" : ",\"date\":\"" + date + "\"") + "}");
+                + (date == null ? "" : ",\"date\":\"" + date + "\"") + extra + "}");
     }
 
     @Test
@@ -1144,6 +1148,133 @@ class ApiTest {
         expense(token, spending, "5", null);
 
         assertEquals("-5.00", balance(token, cash(token)));
+    }
+
+    long openAccount(String token, String body) throws Exception {
+        Reply made = call("POST", "/accounts", token, body);
+        assertEquals(201, made.status(), String.valueOf(made.body()));
+        return made.body().get("id").asLong();
+    }
+
+    JsonNode accountOf(String token, long id) throws Exception {
+        for (JsonNode a : call("GET", "/accounts", token, null).body()) {
+            if (a.get("id").asLong() == id) {
+                return a;
+            }
+        }
+        return null;
+    }
+
+    @Test
+    void aDebitCardPurchaseLowersItsBankOnce() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Snacks");
+        long bank = openAccount(token, "{\"name\":\"HDFC\",\"type\":\"BANK\",\"last4\":\"1234\",\"balance\":1000}");
+        long card = call("POST", "/accounts/" + bank + "/payment-methods", token,
+                "{\"type\":\"DEBIT_CARD\",\"label\":\"Debit card\",\"last4\":\"8890\"}").body().get("id").asLong();
+
+        Reply bought = expense(token, spending, "200", null, ",\"accountId\":" + bank + ",\"paymentMethodId\":" + card);
+
+        assertEquals(card, bought.body().get("paymentMethodId").asLong());
+        assertEquals("800.00", balance(token, bank));
+        assertEquals("0.00", balance(token, cash(token)));
+        // the card belongs to that bank only
+        assertEquals(400, expense(token, spending, "5", null, ",\"paymentMethodId\":" + card).status());
+        // and comes off when the entry moves to another account
+        Reply moved = call("PUT", "/transactions/" + bought.body().get("id").asLong(), token,
+                "{\"accountId\":" + cash(token) + "}");
+        assertTrue(moved.body().get("paymentMethodId").isNull());
+    }
+
+    @Test
+    void onlyTheLastFourDigitsOfACardAreTaken() throws Exception {
+        String token = user();
+        long bank = openAccount(token, "{\"name\":\"HDFC\",\"type\":\"BANK\"}");
+
+        assertEquals(400, call("POST", "/accounts", token,
+                "{\"name\":\"SBI\",\"type\":\"CARD\",\"last4\":\"12345\"}").status());
+        assertEquals(400, call("POST", "/accounts/" + bank + "/payment-methods", token,
+                "{\"type\":\"DEBIT_CARD\",\"label\":\"Card\",\"last4\":\"4111111111111111\"}").status());
+        assertEquals(400, call("POST", "/accounts/" + cash(token) + "/payment-methods", token,
+                "{\"type\":\"UPI\",\"label\":\"me@upi\"}").status());
+    }
+
+    @Test
+    void typingTodaysBalanceMovesTheStartingFigureNotTheEntries() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Snacks");
+        expense(token, spending, "300", null);
+        long cash = cash(token);
+
+        assertEquals(204, call("PUT", "/accounts/" + cash, token, "{\"balance\":500}").status());
+
+        assertEquals("500.00", balance(token, cash));
+        assertEquals("800.00", accountOf(token, cash).get("openingBalance").decimalValue().setScale(2).toPlainString());
+    }
+
+    @Test
+    void payingACardBillIsNotSpending() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Snacks");
+        long card = openAccount(token, "{\"name\":\"SBI card\",\"type\":\"CARD\",\"creditLimit\":50000}");
+        long bank = openAccount(token, "{\"name\":\"HDFC\",\"type\":\"BANK\",\"balance\":5000}");
+        expense(token, spending, "1200", null, ",\"accountId\":" + card);
+
+        assertEquals(201, transfer(token, bank, card, "1200", "").status());
+
+        assertEquals("0.00", balance(token, card));
+        assertEquals("3800.00", balance(token, bank));
+        assertEquals(1, call("POST", "/filter", token, "{\"type\":\"expense\"}").body().size());
+    }
+
+    @Test
+    void closingAnAccountKeepsItsEntriesWhichCanStillBeEdited() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Snacks");
+        long used = openAccount(token, "{\"name\":\"Old\",\"type\":\"WALLET\"}");
+        long unused = openAccount(token, "{\"name\":\"Spare\",\"type\":\"WALLET\"}");
+        long entry = expense(token, spending, "5", null, ",\"accountId\":" + used).body().get("id").asLong();
+
+        assertEquals(400, call("DELETE", "/accounts/" + cash(token), token, null).status()); // the default
+        assertEquals(204, call("DELETE", "/accounts/" + used, token, null).status());
+        assertEquals(204, call("DELETE", "/accounts/" + unused, token, null).status());
+
+        assertTrue(accountOf(token, used).get("archived").asBoolean());
+        assertNull(accountOf(token, unused));
+        assertEquals(404, expense(token, spending, "5", null, ",\"accountId\":" + used).status());
+        assertEquals(200, call("PUT", "/transactions/" + entry, token,
+                "{\"name\":\"Renamed\",\"accountId\":" + used + "}").status());
+    }
+
+    @Test
+    void oneAccountIsTheDefaultAndNewEntriesGoThere() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Snacks");
+        long bank = openAccount(token, "{\"name\":\"HDFC\",\"type\":\"BANK\"}");
+
+        assertEquals(204, call("POST", "/accounts/" + bank + "/default", token, null).status());
+
+        assertTrue(accountOf(token, bank).get("isDefault").asBoolean());
+        assertFalse(accountOf(token, cash(token)).get("isDefault").asBoolean());
+        assertEquals(bank, expense(token, spending, "5", null).body().get("accountId").asLong());
+    }
+
+    @Test
+    void anotherUsersAccountsAndCardsAreOutOfReach() throws Exception {
+        String mine = user();
+        String theirs = user();
+        long bank = openAccount(theirs, "{\"name\":\"HDFC\",\"type\":\"BANK\"}");
+        long card = call("POST", "/accounts/" + bank + "/payment-methods", theirs,
+                "{\"type\":\"UPI\",\"label\":\"me@upi\"}").body().get("id").asLong();
+
+        assertEquals(404, call("PUT", "/accounts/" + bank, mine, "{\"name\":\"Mine now\"}").status());
+        assertEquals(404, call("DELETE", "/accounts/" + bank, mine, null).status());
+        assertEquals(404, call("POST", "/accounts/" + bank + "/default", mine, null).status());
+        assertEquals(404, call("POST", "/accounts/" + bank + "/payment-methods", mine,
+                "{\"type\":\"UPI\",\"label\":\"x\"}").status());
+        assertEquals(404, call("DELETE", "/payment-methods/" + card, mine, null).status());
+        long spending = category(mine, "EXPENSE", "Snacks");
+        assertEquals(400, expense(mine, spending, "5", null, ",\"paymentMethodId\":" + card).status());
     }
 
     @Test

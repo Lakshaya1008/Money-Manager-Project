@@ -1,0 +1,125 @@
+import {useState} from "react";
+import {Link} from "react-router";
+import PropTypes from "prop-types";
+import toast from "react-hot-toast";
+import {accountLabel, sources} from "../util/passbook.js";
+import {todayInputValue} from "../util/util.js";
+import {amountInWords} from "../util/words.js";
+
+const KINDS = [["expense", "Out"], ["income", "In"], ["transfer", "Transfer"]];
+const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
+
+// Real radio buttons drawn as chips, so the keyboard and screen readers work as usual.
+const Chips = ({legend, name, options, value, onChange}) => (
+    <fieldset className="mb-4">
+        <legend className="text-sm font-medium mb-1">{legend}</legend>
+        <div className="flex flex-wrap gap-2">
+            {options.map(([option, label]) => (
+                <label key={option} className="cursor-pointer">
+                    <input type="radio" name={name} checked={value === option} onChange={() => onChange(option)}
+                           className="sr-only peer"/>
+                    <span className="block border border-[#7D8FA6] rounded-full px-3 py-1.5 text-sm peer-checked:bg-purple-600 peer-checked:border-purple-600 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-purple-400">
+                        {label}
+                    </span>
+                </label>
+            ))}
+        </div>
+    </fieldset>
+);
+
+Chips.propTypes = {
+    legend: PropTypes.string.isRequired,
+    name: PropTypes.string.isRequired,
+    options: PropTypes.array.isRequired,
+    value: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
+    onChange: PropTypes.func.isRequired,
+};
+
+// One slip for adding and editing: money out, money in, or moved between accounts.
+const Slip = ({accounts, categories, entry, startType = "expense", startAccount, onSave}) => {
+    const fallback = accounts.find((a) => a.isDefault)?.id ?? accounts[0]?.id;
+    const day = entry?.date.split("T")[0] ?? todayInputValue();
+    const [type, setType] = useState(entry?.type ?? startType);
+    const [amount, setAmount] = useState(entry ? String(entry.amount) : "");
+    const [name, setName] = useState(entry?.name ?? "");
+    const [source, setSource] = useState(entry
+        ? `${entry.accountId}:${entry.paymentMethodId ?? 0}` : `${startAccount || fallback}:0`);
+    const [to, setTo] = useState(entry?.toAccountId);
+    const [categoryId, setCategoryId] = useState(entry?.categoryId);
+    const [date, setDate] = useState(day);
+    const [saving, setSaving] = useState(false);
+
+    const moving = type === "transfer";
+    const from = sources(accounts, entry?.accountId);
+    const picked = from.find((s) => s.value === source);
+    const heads = moving ? [] : categories[type];
+    const plain = amount.replaceAll(",", "").trim();
+    const valid = AMOUNT.test(plain) && Number(plain) > 0;
+
+    const submit = async (e) => {
+        e.preventDefault();
+        if (!valid) return toast.error("Enter an amount above zero, with up to 2 decimal places");
+        if (!name.trim()) return toast.error("Give the entry a name");
+        if (!picked) return toast.error("Pick an account");
+        if (moving && (!to || to === picked.accountId)) return toast.error("Pick two different accounts");
+        if (!moving && !heads.some((c) => c.id === categoryId)) return toast.error("Pick a category");
+        setSaving(true);
+        // The date is sent only when it says something: a new entry of today is "now", and an old one keeps its time.
+        const changed = date && date !== day;
+        await onSave({
+            type,
+            name: name.trim(),
+            amount: Number(plain),
+            accountId: picked.accountId,
+            paymentMethodId: picked.paymentMethodId,
+            ...(moving ? {toAccountId: to} : {categoryId}),
+            ...(changed && {date: entry ? `${date}T${entry.date.split("T")[1] || "00:00:00"}` : date}),
+        });
+        setSaving(false);
+    };
+
+    const pickable = (keep) => accounts.filter((a) => !a.archived || a.id === keep)
+        .map((a) => [a.id, accountLabel(a)]);
+
+    return (
+        <form onSubmit={submit} noValidate>
+            {/* without categories, as on the Accounts page, only a transfer can be written */}
+            {!entry && categories.expense && <Chips legend="Kind" name="kind" options={KINDS} value={type} onChange={setType}/>}
+            <label htmlFor="slip-amount" className="block text-sm font-medium mb-1">Amount</label>
+            <input id="slip-amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal"
+                   autoComplete="off" placeholder="0.00" className="field w-full text-xl"/>
+            <p className="min-h-5 mb-3 text-sm text-gray-600" aria-live="polite">{valid && amountInWords(Number(plain))}</p>
+            <label htmlFor="slip-name" className="block text-sm font-medium mb-1">Name</label>
+            <input id="slip-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={255}
+                   className="field w-full mb-4"/>
+            <Chips legend={moving ? "From" : type === "income" ? "Received in" : "Paid from"} name="source"
+                   options={(moving ? from.filter((s) => !s.paymentMethodId) : from).map((s) => [s.value, s.label])}
+                   value={source} onChange={setSource}/>
+            {moving
+                ? <Chips legend="To" name="to" options={pickable(entry?.toAccountId)} value={to} onChange={setTo}/>
+                : heads.length
+                    ? <Chips legend="Category" name="head" options={heads.map((c) => [c.id, c.name])}
+                             value={categoryId} onChange={setCategoryId}/>
+                    : <p className="mb-4 text-sm"><Link to="/category" className="underline text-purple-700">Add a category first</Link></p>}
+            <label htmlFor="slip-date" className="block text-sm font-medium mb-1">Date</label>
+            <input id="slip-date" type="date" value={date} max={[todayInputValue(), day].sort()[1]}
+                   onChange={(e) => setDate(e.target.value)} className="field w-full mb-4"/>
+            <div className="flex justify-end">
+                <button type="submit" disabled={saving} className="add-btn px-6 disabled:opacity-60">
+                    {saving ? "Saving…" : "Save"}
+                </button>
+            </div>
+        </form>
+    );
+};
+
+Slip.propTypes = {
+    accounts: PropTypes.array.isRequired,
+    categories: PropTypes.object.isRequired,
+    entry: PropTypes.object,
+    startType: PropTypes.string,
+    startAccount: PropTypes.number,
+    onSave: PropTypes.func.isRequired,
+};
+
+export default Slip;

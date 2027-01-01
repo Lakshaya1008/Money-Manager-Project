@@ -41,13 +41,13 @@ class ExcelControllerTest {
                 .amount(new BigDecimal("1000.00")).date(LocalDateTime.now()).build());
         var every = EnumSet.allOf(TransactionType.class);
         var range = DateRange.of(null, null);
-        when(transactionService.search(every, range, "")).thenReturn(entries);
+        when(transactionService.search(every, 0, range, "")).thenReturn(entries);
         when(response.getOutputStream()).thenReturn(outputStream);
 
-        controller.downloadFullReport(response, null, null, "");
+        controller.downloadFullReport(response, null, null, "", 0);
 
         InOrder inOrder = inOrder(transactionService, response, excelService);
-        inOrder.verify(transactionService).search(every, range, "");
+        inOrder.verify(transactionService).search(every, 0, range, "");
         inOrder.verify(response).setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         inOrder.verify(response).setHeader(eq("Content-Disposition"), eq("attachment; filename=full_report_all_to_latest.xlsx"));
         inOrder.verify(response).getOutputStream();
@@ -56,10 +56,10 @@ class ExcelControllerTest {
 
     @Test
     void downloadFullReport_doesNotOpenResponseStreamWhenTheReadFails() throws Exception {
-        when(transactionService.search(EnumSet.allOf(TransactionType.class), DateRange.of(null, null), ""))
+        when(transactionService.search(EnumSet.allOf(TransactionType.class), 0, DateRange.of(null, null), ""))
                 .thenThrow(new RuntimeException("DB failure"));
 
-        assertThrows(RuntimeException.class, () -> controller.downloadFullReport(response, null, null, ""));
+        assertThrows(RuntimeException.class, () -> controller.downloadFullReport(response, null, null, "", 0));
 
         verify(response, never()).getOutputStream();
         verifyNoInteractions(excelService);

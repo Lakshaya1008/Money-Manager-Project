@@ -58,12 +58,14 @@ Money Manager is a personal income and expense tracker. You sign up, activate th
 - Quick entry from one line: `250 swiggy`, `+45000 salary`, `80 auto yesterday`
 - Guesses whether it is income or spending, and the category; you can change both before saving
 - Running balance on every entry, all-time balance and month-by-month totals
+- Accounts for cash, banks, wallets and credit cards, with transfers between them, debit cards and UPI, and a tab per account
+- A fuller entry slip that writes the amount in words
 - Edit entries, delete with a 5-second undo, undo a save
 - A rubber-stamp animation on save and page turns between pages
 - Charts for spending by category, and this month's spending and income
 
 ### 🔍 Statements
-- Show income, expenses or all entries together
+- Show income, expenses, transfers or all entries, for one account or all
 - Search by name, filter by date range (with This month, Last month and This year), sort by date, amount or name
 - Download what is shown as Excel
 - Excel reports: this month's income, this month's expenses, or a full report for the chosen dates and search
@@ -331,7 +333,11 @@ The rest (token lifetime, separate sender addresses, unsubscribe webhook, Turnst
 | `GET`, `POST` | `/categories` | List or add categories |
 | `GET` | `/categories/{type}` | `INCOME` or `EXPENSE` categories |
 | `PUT`, `DELETE` | `/categories/{id}` | Edit or delete a category |
-| `GET` | `/accounts` | Your accounts and their balances |
+| `GET`, `POST` | `/accounts` | Your accounts with balances, or add one |
+| `PUT`, `DELETE` | `/accounts/{id}` | Edit, or close an account |
+| `POST` | `/accounts/{id}/default` | Use it for new entries |
+| `POST` | `/accounts/{id}/payment-methods` | Add a debit card or UPI ID |
+| `DELETE` | `/payment-methods/{id}` | Remove one |
 | `POST` | `/transactions` | Add income, an expense or a transfer; a `requestKey` sent twice saves once |
 | `PUT`, `DELETE` | `/transactions/{id}` | Edit or delete an entry |
 | `POST` | `/filter` | Search entries, in pages |

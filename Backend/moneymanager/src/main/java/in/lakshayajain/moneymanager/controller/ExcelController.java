@@ -43,9 +43,10 @@ public class ExcelController {
             HttpServletResponse response,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate,
-            @RequestParam(required = false, defaultValue = "") String keyword
+            @RequestParam(required = false, defaultValue = "") String keyword,
+            @RequestParam(required = false, defaultValue = "0") long accountId
     ) throws IOException {
-        List<TransactionDTO> entries = transactionService.search(EnumSet.allOf(TransactionType.class),
+        List<TransactionDTO> entries = transactionService.search(EnumSet.allOf(TransactionType.class), accountId,
                 DateRange.of(startDate, endDate), keyword);
         attach(response, "full_report_" + span(startDate, endDate) + ".xlsx");
         excelService.writeFullReportToExcel(response.getOutputStream(), entries);
@@ -59,18 +60,18 @@ public class ExcelController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate,
             @RequestParam(required = false, defaultValue = "") String keyword,
             @RequestParam(required = false, defaultValue = "date") String sortField,
-            @RequestParam(required = false, defaultValue = "desc") String sortOrder
+            @RequestParam(required = false, defaultValue = "desc") String sortOrder,
+            @RequestParam(required = false, defaultValue = "0") long accountId
     ) throws IOException {
-        boolean income = "income".equalsIgnoreCase(type);
-        List<TransactionDTO> entries = transactionService.search(
-                EnumSet.of(income ? TransactionType.INCOME : TransactionType.EXPENSE), 0,
-                DateRange.of(startDate, endDate), keyword,
-                Pageable.unpaged(TransactionService.sort(sortField, sortOrder)));
-        attach(response, (income ? "income" : "expense") + "_filtered_" + span(startDate, endDate) + ".xlsx");
-        if (income) {
-            excelService.writeIncomesToExcel(response.getOutputStream(), entries);
-        } else {
-            excelService.writeExpensesToExcel(response.getOutputStream(), entries);
+        EnumSet<TransactionType> types = FilterController.types(type);
+        List<TransactionDTO> entries = transactionService.search(types, accountId, DateRange.of(startDate, endDate),
+                keyword, Pageable.unpaged(TransactionService.sort(sortField, sortOrder)));
+        String kind = types.size() == 1 ? types.iterator().next().name().toLowerCase() : "all";
+        attach(response, kind + "_filtered_" + span(startDate, endDate) + ".xlsx");
+        switch (kind) {
+            case "income" -> excelService.writeIncomesToExcel(response.getOutputStream(), entries);
+            case "expense" -> excelService.writeExpensesToExcel(response.getOutputStream(), entries);
+            default -> excelService.writeFullReportToExcel(response.getOutputStream(), entries);
         }
     }
 

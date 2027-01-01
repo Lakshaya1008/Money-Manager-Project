@@ -105,7 +105,13 @@ public class TransactionService {
     /** Every entry that matches, newest first. */
     @Transactional(readOnly = true)
     public List<TransactionDTO> search(Collection<TransactionType> types, DateRange range, String keyword) {
-        return search(types, 0, range, keyword, Pageable.unpaged(sort("date", "desc")));
+        return search(types, 0, range, keyword);
+    }
+
+    /** As above, for one account; 0 means any. */
+    @Transactional(readOnly = true)
+    public List<TransactionDTO> search(Collection<TransactionType> types, long accountId, DateRange range, String keyword) {
+        return search(types, accountId, range, keyword, Pageable.unpaged(sort("date", "desc")));
     }
 
     @Transactional(readOnly = true)
@@ -167,17 +173,32 @@ public class TransactionService {
         if (amount == null || (dto.amount() != null && amount.signum() <= 0)) {
             throw new ValidationException("amount", "Amount must be greater than zero");
         }
-        AccountEntity from = dto.accountId() != null ? accounts.open(dto.accountId(), me)
-                : isNew ? accounts.defaultFor(me) : entry.from();
+        // only a newly picked account must be open: an old entry on a closed one can still be edited
+        AccountEntity from = dto.accountId() != null && (isNew || !dto.accountId().equals(entry.from().getId()))
+                ? accounts.open(dto.accountId(), me) : isNew ? accounts.defaultFor(me) : entry.from();
         AccountEntity to = null;
         if (entry.getType() == TransactionType.TRANSFER) {
-            to = dto.toAccountId() != null ? accounts.open(dto.toAccountId(), me) : isNew ? null : entry.to();
+            to = dto.toAccountId() != null && (isNew || !dto.toAccountId().equals(entry.to().getId()))
+                    ? accounts.open(dto.toAccountId(), me) : isNew ? null : entry.to();
             if (to == null || to.getId().equals(from.getId())) {
                 throw new ValidationException("toAccountId", "Pick two different accounts for a transfer");
             }
             accounts.lock(me, from, to);
         }
+        pay(entry, dto.paymentMethodId(), from);
         entry.post(from, to, amount);
+    }
+
+    private void pay(TransactionEntity entry, Long asked, AccountEntity from) {
+        if (asked != null) {
+            entry.setPaymentMethodId(asked == 0 ? null : asked);
+        }
+        if (entry.getPaymentMethodId() != null && !accounts.isOn(entry.getPaymentMethodId(), from)) {
+            if (asked != null) {
+                throw new ValidationException("paymentMethodId", "That card or UPI ID is not on this account");
+            }
+            entry.setPaymentMethodId(null); // the entry moved to another account
+        }
     }
 
     private CategoryEntity category(Long id, ProfileEntity me, TransactionType type) {
@@ -216,6 +237,7 @@ public class TransactionService {
                 .date(entry.getDate())
                 .accountId(entry.from().getId())
                 .toAccountId(to != null ? to.getId() : null)
+                .paymentMethodId(entry.getPaymentMethodId())
                 .requestKey(entry.getRequestKey())
                 .createdAt(entry.getCreatedAt())
                 .build();

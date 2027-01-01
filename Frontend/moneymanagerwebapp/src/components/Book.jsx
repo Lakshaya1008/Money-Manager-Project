@@ -38,8 +38,10 @@ const Book = ({rows, printed, onEdit, onRemove, className = "", top, message, bo
                                   aria-label={`Edit ${r.name}`}>{r.name}</button>
                         : <span className="c-what uppercase truncate">{r.name}</span>}
                     <span className="c-head truncate text-gray-700">{r.categoryName}</span>
-                    <span className="c-wd text-[#8A1C1C]">{r.type === "expense" && <><i className="not-italic sm-only">-</i>{formatMoney(r.amount)}</>}</span>
-                    <span className="c-dp text-[#1F6B3A]">{r.type === "income" && <><i className="not-italic sm-only">+</i>{formatMoney(r.amount)}</>}</span>
+                    <span className="c-wd text-[#8A1C1C]">{r.type === "expense" && <><i className="not-italic sm-only">-</i>{formatMoney(r.amount)}</>}
+                        {r.type === "transfer" && !r.incoming && <i className="not-italic text-gray-600">{formatMoney(r.amount)}</i>}</span>
+                    <span className="c-dp text-[#1F6B3A]">{r.type === "income" && <><i className="not-italic sm-only">+</i>{formatMoney(r.amount)}</>}
+                        {r.type === "transfer" && r.incoming && <i className="not-italic text-gray-600">{formatMoney(r.amount)}</i>}</span>
                     <span className="c-bal">{formatMoney(r.balance)}</span>
                     {onRemove && <button onClick={() => onRemove(r)} className="c-del press text-[#8A1C1C] text-xl cursor-pointer"
                                          aria-label={`Delete ${r.name}`}>×</button>}

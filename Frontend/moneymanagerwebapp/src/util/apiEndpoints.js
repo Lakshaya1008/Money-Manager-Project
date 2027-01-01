@@ -28,6 +28,10 @@ export const API_ENDPOINTS = {
     TRANSACTIONS: `${BASE_URL}/transactions`,
     TRANSACTION:  (id) => `${BASE_URL}/transactions/${id}`,
     ACCOUNTS:     `${BASE_URL}/accounts`,
+    ACCOUNT:         (id) => `${BASE_URL}/accounts/${id}`,
+    ACCOUNT_DEFAULT: (id) => `${BASE_URL}/accounts/${id}/default`,
+    PAYMENT_METHODS: (accountId) => `${BASE_URL}/accounts/${accountId}/payment-methods`,
+    PAYMENT_METHOD:  (id) => `${BASE_URL}/payment-methods/${id}`,
 
     // ─── Filter ─────────────────────────────────────────────────────
     APPLY_FILTERS: `${BASE_URL}/filter`,

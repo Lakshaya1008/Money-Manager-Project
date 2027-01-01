@@ -7,13 +7,12 @@ import Book from "../components/Book.jsx";
 import PageTurn from "../components/PageTurn.jsx";
 import SaveStamp from "../components/SaveStamp.jsx";
 import {Charts, Totals} from "../components/Summary.jsx";
-import EditExpenseForm from "../components/EditExpenseForm.jsx";
-import EditIncomeForm from "../components/EditIncomeForm.jsx";
+import Slip from "../components/Slip.jsx";
 import axiosConfig, {renew} from "../util/axiosConfig.jsx";
 import {sessionEnded} from "../util/session.js";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {formatMoney} from "../util/util.js";
-import {NEW_OTHER, chooseHead, isOther, openingOf, parseLine, passbookRows, sameEntry} from "../util/passbook.js";
+import {NEW_OTHER, chooseHead, isOther, keyFor, openingOf, parseLine, passbookRows, sameEntry, sources} from "../util/passbook.js";
 import {hiddenKeys, hide, sendDelete, unhide, watchHidden} from "../util/deletes.js";
 import {keep, readPassbook, recall, signedInId} from "../util/passbookStore.js";
 import {useUser} from "../hooks/useUser.jsx";
@@ -31,12 +30,14 @@ const Passbook = () => {
     const [readBy] = useState(signedInId);
     const [failed, setFailed] = useState(false);
     const [line, setLine] = useState("");
-    const [picks, setPicks] = useState({}); // {kind, head} when the user overrules a guess
+    const [picks, setPicks] = useState({}); // {kind, head, source} when the user overrules a guess
     const [saving, setSaving] = useState(false);
     const hidden = useSyncExternalStore(watchHidden, hiddenKeys); // entries deleted or about to be
     const [printed, setPrinted] = useState("");
     const [undo, setUndo] = useState(null); // {text, run}
-    const [editing, setEditing] = useState(null);
+    const [slip, setSlip] = useState(null); // {entry} while the slip is open; no entry for a new one
+    const [tab, setTab] = useState(0); // the account shown, 0 for all
+    const sentKey = useRef(null);
     const undoTimer = useRef(null);
     const pending = useRef(null); // a delete waiting out its 5 seconds
 
@@ -83,18 +84,20 @@ const Passbook = () => {
     }, [data, readBy]);
 
     // Hidden entries are taken out before adding up, so the balance matches the list.
-    const shown = useMemo(
-        () => (data ? passbookRows(data.entries.filter((t) => !hidden.has(String(t.id))), data.accounts) : []),
-        [data, hidden]);
-    // One key for one typed line: sending it twice saves it once.
-    const request = useMemo(() => ({line, picks, key: crypto.randomUUID()}), [line, picks]);
+    const live = useMemo(() => (data ? data.entries.filter((t) => !hidden.has(String(t.id))) : []), [data, hidden]);
+    const all = useMemo(() => (data ? passbookRows(live, data.accounts) : []), [data, live]);
+    const shown = useMemo(() => (data && tab ? passbookRows(live, data.accounts, tab) : all), [data, live, all, tab]);
+    const open = data?.accounts.filter((a) => !a.archived) ?? [];
+    const from = data ? sources(data.accounts) : [];
+    const source = from.find((s) => s.value === (picks.source
+        ?? `${tab || open.find((a) => a.isDefault)?.id}:0`));
 
     const parsed = line.trim() ? parseLine(line) : null;
     const draft = parsed && !parsed.error && picks.kind ? {...parsed, type: picks.kind} : parsed;
     const heads = draft && !draft.error && data ? data.categories[draft.type] : [];
     const hasOther = heads.some(isOther);
     const headId = draft && !draft.error
-        ? chooseHead(picks.head, draft.name, heads, shown.filter((r) => r.type === draft.type)) : "";
+        ? chooseHead(picks.head, draft.name, heads, all.filter((r) => r.type === draft.type)) : "";
     const pick = (key, value) => setPicks((p) => ({...p, [key]: value}));
 
     const offerUndo = (text, run) => {
@@ -137,6 +140,20 @@ const Passbook = () => {
         return other.id;
     };
 
+    // Both the entry line and the slip save through here.
+    const save = async (body) => {
+        const {data: saved} = await axiosConfig.post(API_ENDPOINTS.TRANSACTIONS,
+            {...body, requestKey: keyFor(sentKey, body)});
+        sentKey.current = null; // the next one is a new entry, however alike
+        const entry = {...saved, key: String(saved.id)};
+        setPrinted(entry.key);
+        // a repeat of a save that got through answers with the entry already there
+        setData((d) => ({...d, entries: [...d.entries.filter((x) => x.id !== saved.id), saved]}));
+        offerUndo(`Saved ${formatMoney(saved.amount)} ${saved.name}`, () => sendDelete(entry.key,
+            () => axiosConfig.delete(deleteUrl(entry)),
+            (error) => toast.error(errorText(error, "Could not undo"))));
+    };
+
     const add = async (e) => {
         e.preventDefault();
         if (saving || !data) return;
@@ -144,25 +161,18 @@ const Passbook = () => {
         const sent = line;
         setSaving(true);
         try {
-            const {data: saved} = await axiosConfig.post(API_ENDPOINTS.TRANSACTIONS, {
+            await save({
                 type: draft.type,
-                requestKey: request.key,
                 name: draft.name,
                 amount: draft.amount,
                 categoryId: headId === NEW_OTHER ? await otherHead(draft.type) : headId,
+                ...(source && {accountId: source.accountId, paymentMethodId: source.paymentMethodId}),
                 // no date means "now" on the server
                 ...(draft.daysAgo && {date: new Date(Date.now() - 864e5).toLocaleDateString("en-CA")}),
             });
-            const entry = {...saved, key: String(saved.id)};
             // anything typed while this was saving stays
             setLine((current) => (current === sent ? "" : current));
             setPicks((p) => (p === picks ? {} : p));
-            setPrinted(entry.key);
-            // a repeat of a save that got through answers with the entry already there
-            setData((d) => ({...d, entries: [...d.entries.filter((x) => x.id !== saved.id), saved]}));
-            offerUndo(`Saved ${formatMoney(draft.amount)} ${draft.name}`, () => sendDelete(entry.key,
-                () => axiosConfig.delete(deleteUrl(entry)),
-                (error) => toast.error(errorText(error, "Could not undo"))));
         } catch (error) {
             toast.error(errorText(error, "Could not save"));
         } finally {
@@ -170,18 +180,20 @@ const Passbook = () => {
         }
     };
 
-    const saveEdit = async (changes) => {
+    const saveSlip = async (body) => {
         try {
-            // Only the edited row is replaced: reading everything again could overwrite an entry added meanwhile.
-            const {data: saved} = await axiosConfig.put(API_ENDPOINTS.TRANSACTION(editing.id), changes);
-            setData((d) => ({...d, entries: d.entries.map((x) => (x.id === saved.id ? saved : x))}));
-            setEditing(null);
+            if (slip.entry) {
+                // Only the edited row is replaced: reading everything again could overwrite an entry added meanwhile.
+                const {data: saved} = await axiosConfig.put(API_ENDPOINTS.TRANSACTION(slip.entry.id), body);
+                setData((d) => ({...d, entries: d.entries.map((x) => (x.id === saved.id ? saved : x))}));
+            } else {
+                await save(body);
+            }
+            setSlip(null);
         } catch (error) {
-            toast.error(errorText(error, "Could not save the change"));
+            toast.error(errorText(error, "Could not save"));
         }
     };
-
-    const EditForm = editing?.type === "income" ? EditIncomeForm : EditExpenseForm;
 
     return (
         <Dashboard>
@@ -189,7 +201,7 @@ const Passbook = () => {
                 <h1 className="text-2xl font-semibold mb-4">Passbook</h1>
                 <div className="grid gap-4 min-[1400px]:grid-cols-[minmax(0,1fr)_360px] min-[1400px]:grid-rows-[auto_1fr] items-start">
                 {data && <div className="min-[1400px]:col-start-2 min-[1400px]:row-start-1">
-                    <Totals rows={shown} balance={shown[0]?.balance ?? openingOf(data.accounts)} />
+                    <Totals rows={shown} balance={shown[0]?.balance ?? openingOf(data.accounts, tab)} />
                     <a href="#charts" className="inline-block py-2 text-sm underline text-purple-700 min-[1400px]:hidden">Charts</a>
                 </div>}
                 <div className="min-w-0 min-[1400px]:col-start-1 min-[1400px]:row-start-1 min-[1400px]:row-span-2">
@@ -200,6 +212,10 @@ const Passbook = () => {
                            aria-label="New entry" className="field grow min-w-0 text-xl" autoComplete="off" />
                     <button disabled={saving} className="press bg-purple-700 text-white rounded px-5 font-semibold cursor-pointer disabled:opacity-60">
                         {saving ? "Saving…" : "Add"}
+                    </button>
+                    <button type="button" onClick={() => setSlip({})} disabled={!data}
+                            className="press border border-purple-600 text-purple-700 rounded px-3 font-semibold cursor-pointer disabled:opacity-60">
+                        Slip
                     </button>
                 </form>
                 <div className="text-sm text-gray-600 lg:min-h-12" aria-live="polite">
@@ -225,6 +241,12 @@ const Passbook = () => {
                                 {heads.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                                 {!hasOther && <option value={NEW_OTHER}>Other</option>}
                             </select>
+                            {from.length > 1 && (
+                                <select value={source?.value} onChange={(e) => pick("source", e.target.value)}
+                                        aria-label={draft.type === "income" ? "Received in" : "Paid from"} className="field py-1 max-w-48">
+                                    {from.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                                </select>
+                            )}
                         </div>
                     )}
                 </div>
@@ -235,7 +257,18 @@ const Passbook = () => {
                         The balance of {data.unbalanced.join(", ")} does not match its entries. Reload the page.
                     </p>
                 )}
-                <Book className="lg:mt-2" rows={shown} printed={printed} onEdit={setEditing} onRemove={remove}
+                {open.length > 1 && (
+                    <div role="group" aria-label="Account shown" className="flex gap-1 overflow-x-auto mt-2 -mb-1">
+                        {[{id: 0, name: "All"}, ...open].map((a) => (
+                            <button key={a.id} type="button" aria-pressed={tab === a.id}
+                                    onClick={() => { setTab(a.id); setPicks((p) => ({...p, source: undefined})); }}
+                                    className="press shrink-0 border border-[#1D4E89] rounded-t px-3 py-1.5 text-sm cursor-pointer aria-pressed:bg-purple-600 aria-pressed:text-white">
+                                {a.name}
+                            </button>
+                        ))}
+                    </div>
+                )}
+                <Book className="lg:mt-2" rows={shown} printed={printed} onEdit={(entry) => setSlip({entry})} onRemove={remove}
                       top={<p className="px-3 py-2 text-[13px] text-gray-600">Newest entry first</p>}
                       message={<>
                           {!data && (failed
@@ -262,11 +295,9 @@ const Passbook = () => {
                     </div>
                 )}
 
-                <Modal isOpen={!!editing} onClose={() => setEditing(null)} title={editing?.type === "income" ? "Edit income" : "Edit expense"}>
-                    {editing && (
-                        <EditForm onSave={saveEdit} categories={data?.categories[editing.type] ?? []}
-                                  {...{[editing.type]: editing}} />
-                    )}
+                <Modal isOpen={!!slip} onClose={() => setSlip(null)} title={slip?.entry ? "Edit entry" : "New entry"}>
+                    {slip && data && <Slip accounts={data.accounts} categories={data.categories} entry={slip.entry}
+                                           startAccount={tab || undefined} onSave={saveSlip} />}
                 </Modal>
             </main>
         </Dashboard>
