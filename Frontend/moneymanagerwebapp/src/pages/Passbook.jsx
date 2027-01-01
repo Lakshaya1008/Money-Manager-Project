@@ -9,23 +9,26 @@ import SaveStamp from "../components/SaveStamp.jsx";
 import {Charts, Totals} from "../components/Summary.jsx";
 import EditExpenseForm from "../components/EditExpenseForm.jsx";
 import EditIncomeForm from "../components/EditIncomeForm.jsx";
-import axiosConfig from "../util/axiosConfig.jsx";
+import axiosConfig, {renew} from "../util/axiosConfig.jsx";
+import {sessionEnded} from "../util/session.js";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {formatMoney} from "../util/util.js";
 import {NEW_OTHER, chooseHead, isOther, parseLine, passbookRows, sameEntry} from "../util/passbook.js";
 import {hiddenKeys, hide, sendDelete, unhide, watchHidden} from "../util/deletes.js";
-import {keep, readPassbook, recall} from "../util/passbookStore.js";
+import {keep, readPassbook, recall, signedInId} from "../util/passbookStore.js";
 import {useUser} from "../hooks/useUser.jsx";
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const deleteUrl = (e) => (e.type === "income" ? API_ENDPOINTS.DELETE_INCOME : API_ENDPOINTS.DELETE_EXPENSE)(e.id);
 const errorText = (error, fallback) => error.response?.data?.message || fallback;
+// the account with this id is still the one signed in
+const signedInAs = (id) => signedInId() === id && !!localStorage.getItem("token");
 
 const Passbook = () => {
     useUser();
     const [data, setData] = useState(recall); // {incomes, expenses, categories: {income, expense}}
     const opened = useRef(data); // the page as it opened, before any change made on it
-    const [readBy] = useState(() => localStorage.getItem("token"));
+    const [readBy] = useState(signedInId);
     const [failed, setFailed] = useState(false);
     const [line, setLine] = useState("");
     const [picks, setPicks] = useState({}); // {kind, head} when the user overrules a guess
@@ -55,8 +58,10 @@ const Passbook = () => {
         if (!p) return;
         pending.current = null;
         clearTimeout(p.timer);
+        // another tab may have renewed the token since the delete was asked for
+        const token = signedInAs(p.by) ? localStorage.getItem("token") : p.token;
         sendDelete(p.entry.key,
-            () => fetch(deleteUrl(p.entry), {method: "DELETE", keepalive: true, headers: {Authorization: `Bearer ${p.token}`}}),
+            () => fetch(deleteUrl(p.entry), {method: "DELETE", keepalive: true, headers: {Authorization: `Bearer ${token}`}}),
             () => toast.error(`Could not delete ${p.entry.name}. It is back in your passbook.`));
     };
 
@@ -65,7 +70,9 @@ const Passbook = () => {
         window.addEventListener("pagehide", sendPending);
         return () => {
             window.removeEventListener("pagehide", sendPending);
-            sendPending();
+            // turning to another page of the app can still renew the token, closing the tab cannot
+            if (signedInAs(pending.current?.by)) commitDelete();
+            else sendPending();
             clearTimeout(undoTimer.current);
         };
     }, []);
@@ -109,7 +116,11 @@ const Passbook = () => {
         commitDelete();
         if (entry.key === printed) setPrinted("");
         hide(entry.key);
-        pending.current = {entry, token: localStorage.getItem("token"), timer: setTimeout(commitDelete, 5000)};
+        const token = localStorage.getItem("token");
+        const waiting = {entry, token, by: signedInId(), timer: setTimeout(commitDelete, 5000)};
+        pending.current = waiting;
+        // The delete sent as the page closes cannot renew, so a token about to run out is renewed now.
+        if (sessionEnded(token, Date.now() + 60000)) renew(token).then((fresh) => { waiting.token = fresh; }).catch(() => {});
         offerUndo(`Deleted ${entry.name}`, () => {
             clearTimeout(pending.current?.timer);
             pending.current = null;

@@ -84,7 +84,7 @@ Money Manager is a personal income and expense tracker. You sign up, activate th
 ### 👤 Profile and About
 - The profile opens like the first page of a passbook: account number, name, email and date of issue
 - Upload a photo (Cloudinary) or choose a DiceBear avatar, change name and password
-- Turn reminder and report emails on or off
+- Turn the daily reminder and the daily report on or off, each on its own
 - An About page with the maker's stamp
 
 ### ⏰ Emails
@@ -313,7 +313,9 @@ The rest (token lifetime, separate sender addresses, unsubscribe webhook, Turnst
 | `POST` | `/register` | Create an account |
 | `POST` | `/activate` | Activate with `{token, password}` from the email link |
 | `POST` | `/resend-activation` | Send a new activation link |
-| `POST` | `/login` | Sign in and receive a JWT |
+| `POST` | `/login` | Sign in and receive a JWT and the refresh cookie |
+| `POST` | `/refresh` | New JWT and refresh cookie, from the cookie |
+| `POST` | `/logout` | End this browser's refresh cookie |
 | `POST` | `/forgot-password` | Send a password reset email |
 | `POST` | `/reset-password` | Reset the password with the token |
 | `POST` | `/unsubscribe` | Turn reminder and report emails off with the token from an email |
@@ -344,7 +346,7 @@ The rest (token lifetime, separate sender addresses, unsubscribe webhook, Turnst
 | Measure | How |
 |---|---|
 | Password storage | BCrypt; never returned in a response |
-| Authentication | Stateless JWT (10 hours by default) with a token version, so a password change ends other sessions |
+| Authentication | 15 minute JWT renewed by a one-time refresh token in an HttpOnly cookie; a password change ends other sessions |
 | Authorization | Data is read and changed only for the signed-in user |
 | Attempt limits | On sign-in, password change, activation, the forms that send email and report emails |
 | Bot check | Optional Cloudflare Turnstile |

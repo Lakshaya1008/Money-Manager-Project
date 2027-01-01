@@ -52,6 +52,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Calls the real application over HTTP, on a real PostgreSQL built by the Flyway migrations. */
@@ -94,6 +95,7 @@ class ApiTest {
     void clearSignUpLimit() {
         rateLimiter.resetPrefix("register-ip:");
         rateLimiter.resetPrefix("mail-");
+        rateLimiter.resetPrefix("login-ip:");
     }
 
     record Reply(int status, JsonNode body) {
@@ -132,9 +134,17 @@ class ApiTest {
         return jdbc.queryForObject("SELECT id FROM profile WHERE email = ?", Long.class, email);
     }
 
-    /** Registers, activates and signs in; returns the token. */
+    /** Registers, activates and signs in, with both daily emails on; returns the token. */
     String user() throws Exception {
         String email = newEmail();
+        String token = newAccount(email);
+        // set in the database, so that nothing counts as a switch from off to on
+        jdbc.update("UPDATE profile SET emails_enabled = TRUE, reports_enabled = TRUE, emails_asked = TRUE WHERE email = ?", email);
+        return token;
+    }
+
+    /** As a new account is before it has answered which emails it wants. */
+    String newAccount(String email) throws Exception {
         assertEquals(201, register(email, "").status());
         String activation = jdbc.queryForObject("SELECT activation_token FROM profile WHERE email = ?", String.class, email);
         assertEquals(200, activate(activation, "secret123").status());
@@ -354,7 +364,7 @@ class ApiTest {
 
     @Test
     void theReportEscapesNamesIsSentOnceAndCanBeUnsubscribed() throws Exception {
-        jdbc.update("UPDATE profile SET emails_enabled = FALSE");
+        jdbc.update("UPDATE profile SET emails_enabled = FALSE, reports_enabled = FALSE");
         String token = user();
         long id = call("GET", "/profile", token, null).body().get("id").asLong();
         long category = category(token, "EXPENSE", "Snacks");
@@ -382,7 +392,7 @@ class ApiTest {
         String unsubscribe = link.substring(0, link.indexOf('"'));
         assertEquals(200, call("POST", "/unsubscribe", null, "{\"token\":\"" + unsubscribe + "\"}").status());
         assertEquals(400, call("POST", "/unsubscribe", null, "{\"token\":\"" + id + ".forged\"}").status());
-        assertEquals(false, jdbc.queryForObject("SELECT emails_enabled FROM profile WHERE id = ?", Boolean.class, id));
+        assertEquals(false, jdbc.queryForObject("SELECT emails_enabled OR reports_enabled FROM profile WHERE id = ?", Boolean.class, id));
     }
 
     @Test
@@ -399,7 +409,7 @@ class ApiTest {
 
     @Test
     void aFailedEmailIsKeptForAnotherTry() throws Exception {
-        jdbc.update("UPDATE profile SET emails_enabled = FALSE");
+        jdbc.update("UPDATE profile SET emails_enabled = FALSE, reports_enabled = FALSE");
         String token = user();
         long id = call("GET", "/profile", token, null).body().get("id").asLong();
         doThrow(new RuntimeException("mail server down")).when(emailService)
@@ -485,7 +495,7 @@ class ApiTest {
 
         assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", email.toUpperCase(), "REMINDERS"));
 
-        assertFalse(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertFalse(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
         assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", newEmail(), "REMINDERS"),
                 "an address without an account is nothing to complain about");
     }
@@ -500,7 +510,7 @@ class ApiTest {
         assertEquals(204, brevoEvent("test-webhook-token", "unsubscribed", email, null));
         assertEquals(204, brevoEvent("test-webhook-token", "delivered", email, "REMINDERS"));
 
-        assertTrue(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertTrue(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
     }
 
     @Test
@@ -512,7 +522,7 @@ class ApiTest {
         assertEquals(401, brevoEvent("", "unsubscribed", email, "REMINDERS"));
         assertEquals(401, brevoEvent("wrong", "unsubscribed", email, "REMINDERS"));
 
-        assertTrue(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertTrue(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -527,7 +537,7 @@ class ApiTest {
         profileService.turnEmailsOff(email);
 
         assertThrows(OptimisticLockingFailureException.class, () -> profileRepository.save(older));
-        assertFalse(profileRepository.findByEmail(email).orElseThrow().isEmailsEnabled());
+        assertFalse(profileRepository.findByEmail(email).orElseThrow().isRemindersEnabled());
     }
 
     @Test
@@ -792,8 +802,177 @@ class ApiTest {
                 jdbc.queryForObject("SELECT full_name FROM profile WHERE email = ?", String.class, email));
     }
 
+    private List<String> queuedFor(long profile) {
+        return jdbc.queryForList("SELECT kind FROM email_jobs WHERE profile_id = ? ORDER BY kind", String.class, profile);
+    }
+
+    @Test
+    void aNewAccountGetsNoDailyEmailsUntilItSaysWhich() throws Exception {
+        String email = newEmail();
+        String token = newAccount(email);
+        long id = idOf(email);
+        assertFalse(login(email, "secret123").body().get("emailsAsked").asBoolean());
+
+        notifications.queueReminders();
+        notifications.queueReports();
+        assertEquals(List.of(), queuedFor(id));
+
+        Reply answered = call("PUT", "/profile", token, "{\"remindersEnabled\":true,\"reportsEnabled\":false}");
+        assertTrue(answered.body().get("emailsAsked").asBoolean());
+        notifications.queueReminders();
+        notifications.queueReports();
+        assertEquals(List.of("REMINDER"), queuedFor(id));
+    }
+
+    @Test
+    void sayingNoToBothIsStillAnAnswer() throws Exception {
+        String token = newAccount(newEmail());
+
+        Reply answered = call("PUT", "/profile", token, "{\"remindersEnabled\":false,\"reportsEnabled\":false}");
+
+        assertTrue(answered.body().get("emailsAsked").asBoolean());
+        assertTrue(call("GET", "/profile", token, null).body().get("emailsAsked").asBoolean());
+        verify(emailService, times(0)).unblock(any());
+    }
+
+    /** The refresh cookie a reply set, as a browser would send it back. */
+    private static String cookieOf(HttpResponse<String> response) {
+        return response.headers().firstValue("set-cookie").orElseThrow().split(";")[0];
+    }
+
+    private HttpResponse<String> post(String path, String cookie, String body) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0" + path))
+                .header("Content-Type", "application/json")
+                .POST(body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+        if (cookie != null) {
+            request.header("Cookie", cookie);
+        }
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> signIn(String email, String password) throws Exception {
+        return post("/login", null, "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}");
+    }
+
+    private String accessTokenOf(HttpResponse<String> response) {
+        return json.readTree(response.body()).get("token").asString();
+    }
+
+    @Test
+    void theRefreshCookieIsHiddenFromScriptsAndOtherSites() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+
+        String cookie = signIn(email, "secret123").headers().firstValue("set-cookie").orElseThrow();
+
+        for (String part : List.of("HttpOnly", "Secure", "SameSite=Strict", "Path=/api/v1.0", "Max-Age=2592000")) {
+            assertTrue(cookie.contains(part), cookie);
+        }
+        String claims = new String(java.util.Base64.getUrlDecoder().decode(accessTokenOf(signIn(email, "secret123")).split("\\.")[1]));
+        JsonNode times = json.readTree(claims);
+        assertEquals(15 * 60, times.get("exp").asLong() - times.get("iat").asLong());
+    }
+
+    @Test
+    void aUsedRefreshTokenStopsWorkingAfterAMinute() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String first = cookieOf(signIn(email, "secret123"));
+
+        HttpResponse<String> renewed = post("/refresh", first, null);
+
+        assertEquals(200, renewed.statusCode());
+        assertEquals(200, call("GET", "/profile", accessTokenOf(renewed), null).status());
+        // the answer above could have been lost on the way, so the same token is still taken for a short while
+        assertEquals(200, post("/refresh", first, null).statusCode());
+        jdbc.update("UPDATE refresh_tokens SET used_at = used_at - INTERVAL '2 minutes' WHERE profile_id = ?", idOf(email));
+        assertEquals(401, post("/refresh", first, null).statusCode());
+        assertEquals(200, post("/refresh", cookieOf(renewed), null).statusCode());
+        assertEquals(401, post("/refresh", null, null).statusCode());
+        assertEquals(401, post("/refresh", "refresh=made-up", null).statusCode());
+    }
+
+    @Test
+    void signingOutEndsTheRefreshToken() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String cookie = cookieOf(signIn(email, "secret123"));
+
+        HttpResponse<String> out = post("/logout", cookie, null);
+
+        assertEquals(204, out.statusCode());
+        assertTrue(out.headers().firstValue("set-cookie").orElseThrow().contains("Max-Age=0"));
+        assertEquals(401, post("/refresh", cookie, null).statusCode());
+    }
+
+    @Test
+    void signingInAgainEndsTheSignInThisBrowserHad() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String first = cookieOf(signIn(email, "secret123"));
+
+        post("/login", first, "{\"email\":\"" + email + "\",\"password\":\"secret123\"}");
+
+        assertEquals(401, post("/refresh", first, null).statusCode());
+    }
+
+    @Test
+    void anExpiredRefreshTokenIsRefused() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String cookie = cookieOf(signIn(email, "secret123"));
+        jdbc.update("UPDATE refresh_tokens SET expires_at = LOCALTIMESTAMP - INTERVAL '1 day' WHERE profile_id = ?", idOf(email));
+
+        assertEquals(401, post("/refresh", cookie, null).statusCode());
+    }
+
+    @Test
+    void changingThePasswordEndsOtherSignInsAndKeepsThisOne() throws Exception {
+        String email = newEmail();
+        String token = newAccount(email);
+        String other = cookieOf(signIn(email, "secret123"));
+
+        HttpRequest change = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1.0/profile/change-password"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"oldPassword\":\"secret123\",\"newPassword\":\"different123\"}"))
+                .build();
+        HttpResponse<String> changed = client.send(change, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(401, post("/refresh", other, null).statusCode());
+        assertEquals(200, post("/refresh", cookieOf(changed), null).statusCode());
+    }
+
+    @Test
+    void resettingThePasswordEndsEverySignIn() throws Exception {
+        String email = newEmail();
+        newAccount(email);
+        String cookie = cookieOf(signIn(email, "secret123"));
+        call("POST", "/forgot-password", null, "{\"email\":\"" + email + "\"}");
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService, timeout(5000)).sendEmail(eq(email), eq("Reset your Money Manager password"), mail.capture());
+        var link = Pattern.compile("reset-password\\?token=([0-9a-f-]+)").matcher(mail.getValue());
+        assertTrue(link.find());
+
+        assertEquals(200, call("POST", "/reset-password", null,
+                "{\"token\":\"" + link.group(1) + "\",\"newPassword\":\"newsecret123\"}").status());
+
+        assertEquals(401, post("/refresh", cookie, null).statusCode());
+    }
+
+    @Test
+    void theSingleSwitchOfAnAlreadyOpenPageStillSetsBoth() throws Exception {
+        String token = newAccount(newEmail());
+
+        JsonNode answered = call("PUT", "/profile", token, "{\"emailsEnabled\":true}").body();
+
+        assertTrue(answered.get("remindersEnabled").asBoolean());
+        assertTrue(answered.get("reportsEnabled").asBoolean());
+        assertNull(answered.get("emailsEnabled"));
+    }
+
     Reply switchEmails(String token, boolean on) throws Exception {
-        return call("PUT", "/profile", token, "{\"emailsEnabled\":" + on + "}");
+        return call("PUT", "/profile", token, "{\"remindersEnabled\":" + on + ",\"reportsEnabled\":" + on + "}");
     }
 
     @Test
@@ -802,7 +981,7 @@ class ApiTest {
         String email = call("GET", "/profile", token, null).body().get("email").asString();
         brevoEvent("test-webhook-token", "unsubscribed", email, "REMINDERS");
 
-        assertTrue(switchEmails(token, true).body().get("emailsEnabled").asBoolean());
+        assertTrue(switchEmails(token, true).body().get("remindersEnabled").asBoolean());
         switchEmails(token, true);
         call("PUT", "/profile/update-name", token, "{\"fullName\":\"New Name\"}");
         switchEmails(token, false);
@@ -818,6 +997,6 @@ class ApiTest {
 
         assertEquals(503, switchEmails(token, true).status());
 
-        assertFalse(call("GET", "/profile", token, null).body().get("emailsEnabled").asBoolean());
+        assertFalse(call("GET", "/profile", token, null).body().get("remindersEnabled").asBoolean());
     }
 }
