@@ -19,9 +19,14 @@ import { EMAIL_CHOICES } from "../util/emailChoices.js";
 import { Field, Save, useSubmit } from "../components/Form.jsx";
 
 const PaydayForm = ({ user, onSave }) => {
-    const [payday, setPayday] = useState(user?.payday ? String(user.payday) : "");
-    const [savings, setSavings] = useState(user?.monthlySavingsTarget ? String(user.monthlySavingsTarget) : "");
-    const [saving, submit] = useSubmit(() => onSave({ payday: Number(payday), monthlySavingsTarget: Number(savings) }));
+    // only what was changed is sent, so a box that opened empty before the profile arrived clears nothing
+    const [opened] = useState(() => [String(user?.payday || ""), String(user?.monthlySavingsTarget || "")]);
+    const [payday, setPayday] = useState(opened[0]);
+    const [savings, setSavings] = useState(opened[1]);
+    const [saving, submit] = useSubmit(() => onSave({
+        ...(payday !== opened[0] && { payday: Number(payday) }),
+        ...(savings !== opened[1] && { monthlySavingsTarget: Number(savings) }),
+    }));
     return (
         <form onSubmit={submit}>
             <Field label="Payday: the day of the month your pay arrives">

@@ -51,11 +51,15 @@ public class InsightsService {
                 .map(AccountDTO::id).collect(Collectors.toSet());
         Set<Long> leftOut = mine.stream().filter(a -> a.type() != AccountType.CARD && !a.inSafeToSpend())
                 .map(AccountDTO::id).collect(Collectors.toSet());
-        BigDecimal money = sum(mine.stream().filter(a -> counted.contains(a.id())).map(AccountDTO::balance).toList());
+        // balances take in entries dated ahead too, and that money has not moved yet
+        DateRange ahead = DateRange.of(today.plusDays(1).atStartOfDay(), null);
+        BigDecimal money = sum(mine.stream().filter(a -> counted.contains(a.id())).map(AccountDTO::balance).toList())
+                .subtract(sum(transactions.search(EnumSet.allOf(TransactionType.class), ahead, "").stream()
+                        .map(t -> change(t, counted)).toList()));
 
         // standing instructions are left out, or rent paid today would be added back as everyday spending
         BigDecimal spentToday = sum(transactions.search(EnumSet.of(TransactionType.EXPENSE), DateRange.day(today), "")
-                .stream().filter(t -> t.recurringId() == null && counted.contains(t.accountId()))
+                .stream().filter(t -> t.dueDate() == null && counted.contains(t.accountId()))
                 .map(TransactionDTO::amount).toList());
 
         // what was moved into savings since the last payday no longer needs keeping aside
@@ -68,7 +72,8 @@ public class InsightsService {
         List<SafeToSpendDTO.Bill> due = new ArrayList<>();
         BigDecimal expected = BigDecimal.ZERO;
         for (RecurringEntity r : recurring.findMine(me.getId())) {
-            if (r.isPaused()) {
+            // a bill paid from a card or a left-out account does not come out of the money counted here
+            if (r.isPaused() || (r.getType() == TransactionType.EXPENSE && !counted.contains(r.getAccount().getId()))) {
                 continue;
             }
             // every unpaid date before payday, overdue ones too
@@ -76,7 +81,7 @@ public class InsightsService {
                     && (r.getEndDate() == null || !date.isAfter(r.getEndDate()));
                  date = RecurringService.next(date, r.getDayOfMonth())) {
                 if (r.getType() == TransactionType.EXPENSE) {
-                    due.add(new SafeToSpendDTO.Bill(r.getName(), r.getAmount(), date));
+                    due.add(new SafeToSpendDTO.Bill(r.getName(), r.getAmount(), date, date.isBefore(today)));
                 } else {
                     expected = expected.add(r.getAmount());
                 }
@@ -96,7 +101,17 @@ public class InsightsService {
         BigDecimal perDay = left.max(BigDecimal.ZERO).divide(BigDecimal.valueOf(days), 0, RoundingMode.DOWN);
         return SafeToSpendDTO.builder().days(days).money(money).spentToday(spentToday).bills(bills).keep(keep)
                 .perDay(perDay).leftToday(perDay.subtract(spentToday))
-                .shortBy(left.signum() < 0 ? left.negate() : BigDecimal.ZERO);
+                // short is about the money there now, today's spending gone
+                .shortBy(bills.add(keep).subtract(money).max(BigDecimal.ZERO));
+    }
+
+    // what an entry did to the money in the counted accounts
+    private static BigDecimal change(TransactionDTO t, Set<Long> counted) {
+        BigDecimal change = BigDecimal.ZERO;
+        if (counted.contains(t.accountId())) {
+            change = t.type() == TransactionType.INCOME ? t.amount() : t.amount().negate();
+        }
+        return t.toAccountId() != null && counted.contains(t.toAccountId()) ? change.add(t.amount()) : change;
     }
 
     private static BigDecimal moved(TransactionDTO t, Set<Long> counted, Set<Long> leftOut) {

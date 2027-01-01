@@ -1552,6 +1552,37 @@ class ApiTest {
     }
 
     @Test
+    void safeToSpendIgnoresEntriesDatedAheadOtherAccountsBillsAndBillsAlreadyRecorded() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Home");
+        long earning = category(token, "INCOME", "Pay");
+        assertEquals(200, call("PUT", "/profile", token,
+                "{\"payday\":" + LocalDate.now(clock).plusDays(10).getDayOfMonth() + "}").status());
+        assertEquals(204, call("PUT", "/accounts/" + cash(token), token, "{\"balance\":25000}").status());
+        long savings = openAccount(token, "{\"name\":\"Savings\",\"type\":\"BANK\",\"inSafeToSpend\":false}");
+        String tomorrow = LocalDate.now(clock).plusDays(1).toString();
+        assertEquals(201, call("POST", "/transactions", token, "{\"type\":\"income\",\"name\":\"Pay\",\"amount\":50000,"
+                + "\"categoryId\":" + earning + ",\"date\":\"" + tomorrow + "\"}").status());
+        expense(token, spending, "100", tomorrow);
+        assertEquals(201, call("POST", "/transactions", token, "{\"type\":\"transfer\",\"name\":\"Later\",\"amount\":5000,"
+                + "\"accountId\":" + cash(token) + ",\"toAccountId\":" + savings + ",\"date\":\"" + tomorrow + "\"}").status());
+        long fromSavings = instruct(token, spending, ",\"accountId\":" + savings);
+        jdbc.update("UPDATE recurring_transactions SET next_date = ? WHERE id = ?",
+                java.sql.Date.valueOf(LocalDate.now(clock).plusDays(1)), fromSavings);
+        long rent = instruct(token, spending, "");
+        jdbc.update("UPDATE recurring_transactions SET next_date = ? WHERE id = ?",
+                java.sql.Date.valueOf(LocalDate.now(clock)), rent);
+        recurring.addDue();
+        assertEquals(204, call("DELETE", "/recurring/" + rent, token, null).status());
+
+        JsonNode result = call("GET", "/insights/safe-to-spend", token, null).body();
+
+        assertEquals(24100, result.get("money").asInt()); // 25,000 less the 900 recorded today
+        assertEquals(0, result.get("bills").asInt());
+        assertEquals(0, result.get("spentToday").asInt()); // the recorded bill, though its instruction is gone
+    }
+
+    @Test
     void aSpendingCategoryCanHaveAMonthlyLimit() throws Exception {
         String token = user();
         long spending = category(token, "EXPENSE", "Snacks");

@@ -24,6 +24,6 @@ public record SafeToSpendDTO(
         BigDecimal shortBy,
         BigDecimal expected) {
 
-    public record Bill(String name, BigDecimal amount, LocalDate date) {
+    public record Bill(String name, BigDecimal amount, LocalDate date, boolean overdue) {
     }
 }

@@ -26,7 +26,10 @@ export const deletesSettled = () => going;
 export function sendDelete(key, send, onFail, limit = 10000) {
     hide(key);
     const one = send()
-        .then((response) => { if (response?.ok === false) throw new Error(`Delete failed: ${response.status}`); })
+        .then((response) => {
+            if (response?.ok === false) throw new Error(`Delete failed: ${response.status}`);
+            change(() => {}); // however late: what the server worked out before this answer is asked again
+        })
         .catch((error) => { unhide(key); onFail(error); });
     let timer;
     const waited = Promise.race([one, new Promise((resolve) => { timer = setTimeout(resolve, limit); })])

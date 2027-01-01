@@ -263,6 +263,7 @@ public class TransactionService {
                 .toAccountId(to != null ? to.getId() : null)
                 .paymentMethodId(entry.getPaymentMethodId())
                 .recurringId(entry.getRecurringId())
+                .dueDate(entry.getDueDate())
                 .requestKey(entry.getRequestKey())
                 .createdAt(entry.getCreatedAt())
                 .build();

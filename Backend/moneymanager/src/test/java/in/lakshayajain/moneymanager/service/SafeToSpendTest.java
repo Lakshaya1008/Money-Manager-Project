@@ -30,4 +30,12 @@ class SafeToSpendTest {
         assertEquals(rupees(0), result.perDay());
         assertEquals(rupees(1_200), result.shortBy());
     }
+
+    @Test
+    void spendingPastWhatIsLeftTodayIsShortAtOnce() {
+        var result = InsightsService.share(rupees(-15_000), rupees(40_000), rupees(0), rupees(0), 10).build();
+
+        assertEquals(rupees(15_000), result.shortBy());
+        assertEquals(rupees(2_500), result.perDay());
+    }
 }

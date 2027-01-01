@@ -9,6 +9,7 @@ import lombok.Builder;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -29,6 +30,7 @@ public record TransactionDTO(
         Long toAccountId,
         Long paymentMethodId, // 0 in a request takes it off
         Long recurringId, // set by the server only
+        LocalDate dueDate, // set by the server only; stays when the instruction is deleted
         UUID requestKey,
         LocalDateTime createdAt) {
 }

@@ -4,7 +4,7 @@ import PropTypes from "prop-types";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {deletesSettled} from "../util/deletes.js";
-import {formatDate, formatMoney, todayInputValue} from "../util/util.js";
+import {formatDate, formatMoney} from "../util/util.js";
 
 // The working of the sum, as the server sent it.
 export const SafeToSpendStamp = ({result}) => {
@@ -32,7 +32,7 @@ export const SafeToSpendStamp = ({result}) => {
                     {due.map((bill) => (
                         <li key={`${bill.name}-${bill.date}`} className="border border-[#C9D8E6] rounded px-2 py-0.5 text-sm">
                             {bill.name} ₹{formatMoney(bill.amount)} · {formatDate(bill.date)}
-                            {bill.date < todayInputValue() && <span className="text-[#8A1C1C] font-semibold"> overdue</span>}
+                            {bill.overdue && <span className="text-[#8A1C1C] font-semibold"> overdue</span>}
                         </li>
                     ))}
                 </ul>
