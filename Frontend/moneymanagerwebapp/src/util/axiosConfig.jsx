@@ -2,6 +2,7 @@ import axios from "axios";
 import toast from "react-hot-toast";
 import {deletesSettled} from "./deletes.js";
 import {turnSettled} from "./pageTurn.js";
+import {noteSessionRanOut} from "./session.js";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8081/api/v1.0";
 
@@ -66,6 +67,7 @@ axiosConfig.interceptors.response.use(
             errorCode === "AUTH_TOKEN_INVALID" ||
             errorCode === "AUTH_TOKEN_EXPIRED"
         ) {
+            if (localStorage.getItem("token")) noteSessionRanOut(); // not after signing out on purpose
             localStorage.removeItem("token");
             localStorage.removeItem("user");
             if (window.location.pathname === "/home") {
