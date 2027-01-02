@@ -50,12 +50,13 @@ const Filter = () => {
         }
         setLoading(true);
         setFailed(null);
+        setApplied(filters);
+        setTransactions([]);
+        setBook(null);
+        setHasMore(false);
         try {
             const [incomes, expenses] = await Promise.all([readEntries("income"), readEntries("expense")]);
             setBook({incomes, expenses});
-            setTransactions([]);
-            setHasMore(false);
-            setApplied(filters);
         } catch (error) {
             setFailed(filters);
             toast.error(error.response?.data?.message || "Failed to fetch transactions");
@@ -68,13 +69,17 @@ const Filter = () => {
     const loadPage = async (filters, page) => {
         setLoading(true);
         setFailed(null);
+        if (page === 0) {
+            setApplied(filters);
+            setTransactions([]);
+            setHasMore(false);
+        }
         try {
             const response = await axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, {...filters, page, size: PAGE_SIZE});
             setTransactions((current) => page === 0 ? response.data : [...current, ...response.data]);
             setHasMore(response.data.length === PAGE_SIZE);
-            setApplied(filters);
         } catch (error) {
-            setFailed(filters);
+            if (page === 0) setFailed(filters); // a later page keeps its rows and the Load more button
             toast.error(error.response?.data?.message || "Failed to fetch transactions");
         } finally {
             setLoading(false);
@@ -253,7 +258,7 @@ const Filter = () => {
                             )}
                         </div>
                         {!loading && !failed && entries.length === 0 && <p className="p-4 text-gray-600">Nothing matches these filters</p>}
-                        {!loading && failed && entries.length === 0 && (
+                        {!loading && failed && (
                             <p className="p-4">Could not fetch the entries.{" "}
                                 <button type="button" className="underline text-purple-700 cursor-pointer py-1"
                                         onClick={() => (failed.type === "all" ? loadAll(failed) : loadPage(failed, 0))}>Try again</button></p>

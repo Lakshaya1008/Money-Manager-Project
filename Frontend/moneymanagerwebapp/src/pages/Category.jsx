@@ -59,7 +59,7 @@ const Category = () => {
                 toast.success("Category added successfully");
                 readAgain();
                 setAdding(null);
-                await fetchCategoryDetails();
+                setCategoryData((list) => [...list, response.data]);
             }
         }catch (error) {
             toast.error(error.response?.data?.message || "Failed to add category");
@@ -84,12 +84,12 @@ const Category = () => {
         }
 
         try {
-            await axiosConfig.put(API_ENDPOINTS.UPDATE_CATEGORY(id), {name, icon});
+            const {data} = await axiosConfig.put(API_ENDPOINTS.UPDATE_CATEGORY(id), {name, icon});
             setOpenEditCategoryModal(false);
             setSelectedCategory(null);
             toast.success("Category updated successfully");
             readAgain();
-            await fetchCategoryDetails();
+            setCategoryData((list) => list.map((cat) => (cat.id === data.id ? data : cat)));
         }catch(error) {
             toast.error(error.response?.data?.message || "Failed to update category");
         }
@@ -107,7 +107,7 @@ const Category = () => {
             setSelectedCategory(null);
             toast.success("Category deleted successfully");
             readAgain();
-            await fetchCategoryDetails();
+            setCategoryData((list) => list.filter((cat) => cat.id !== id));
         } catch(error) {
             toast.error(error.response?.data?.message || "Failed to delete category");
         }
