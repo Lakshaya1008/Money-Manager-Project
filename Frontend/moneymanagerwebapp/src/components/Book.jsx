@@ -6,21 +6,28 @@ import {columnsFit, moneyColumns} from "../util/passbook.js";
 // Marks an entry a standing instruction wrote.
 const stamp = (r) => r.recurringId && <span className="stamp">Monthly</span>;
 
+// A figure with its column said aloud: the headings are only drawn, and a phone shows no column at all.
+const Said = ({column, children}) => <><span className="sr-only">{column} ₹</span>{children}</>;
+Said.propTypes = {column: PropTypes.string.isRequired, children: PropTypes.node.isRequired};
+
 // A line of the page that is not an entry: a balance carried over, or a total.
-export const Line = ({label, balance, moneyIn, spent}) => (
-    <div className="row">
+export const Line = ({label, balance, moneyIn, spent, moved}) => (
+    <div className="row row-line">
         <span className="c-what uppercase">{label}</span>
-        {spent !== undefined && <span className="c-wd text-[#8A1C1C]">{formatMoney(spent)}</span>}
-        {moneyIn !== undefined && <span className="c-dp text-[#1F6B3A]">{formatMoney(moneyIn)}</span>}
-        {balance !== undefined && <span className="c-bal">{formatMoney(balance)}</span>}
+        {spent !== undefined && <span className={`c-wd ${moved ? "text-gray-600" : "text-[#8A1C1C]"}`}><Said column="Withdrawal">{formatMoney(spent)}</Said></span>}
+        {moneyIn !== undefined && <span className={`c-dp ${moved ? "text-gray-600" : "text-[#1F6B3A]"}`}><Said column="Deposit">{formatMoney(moneyIn)}</Said></span>}
+        {balance !== undefined && <span className="c-bal"><Said column="Balance">{formatMoney(balance)}</Said></span>}
     </div>
 );
-Line.propTypes = {label: PropTypes.string.isRequired, balance: PropTypes.number, moneyIn: PropTypes.number, spent: PropTypes.number};
+Line.propTypes = {label: PropTypes.string.isRequired, balance: PropTypes.number, moneyIn: PropTypes.number,
+    spent: PropTypes.number, moved: PropTypes.bool};
+
+const NONE = []; // one list, so that the columns are not measured again on every draw
 
 // A ruled passbook page of entries. Without onEdit and onRemove it is only read, as in Statements.
 // noBalance: for rows that do not follow one another, such as one kind of entry. figures: the amounts and
 // balances written on its other lines, so that the columns hold them too.
-const Book = ({rows, printed, onEdit, onRemove, className = "", top, message, bottom, noBalance, figures = []}) => {
+const Book = ({rows, printed, onEdit, onRemove, className = "", top, message, bottom, noBalance, figures = NONE}) => {
     const book = useRef(null);
     const [width, setWidth] = useState(0);
     const measured = useMemo(() => moneyColumns([...rows, ...figures]), [rows, figures]);
@@ -55,11 +62,11 @@ const Book = ({rows, printed, onEdit, onRemove, className = "", top, message, bo
                                   aria-label={`Edit ${r.name}`}>{stamp(r)}{r.name}</button>
                         : <span className="c-what uppercase truncate">{stamp(r)}{r.name}</span>}
                     <span className="c-head truncate text-gray-700">{r.categoryName}</span>
-                    <span className="c-wd text-[#8A1C1C]">{r.type === "expense" && <><i className="not-italic sm-only">-</i>{formatMoney(r.amount)}</>}
-                        {r.type === "transfer" && !r.incoming && <i className="not-italic text-gray-600">{formatMoney(r.amount)}</i>}</span>
-                    <span className="c-dp text-[#1F6B3A]">{r.type === "income" && <><i className="not-italic sm-only">+</i>{formatMoney(r.amount)}</>}
-                        {r.type === "transfer" && r.incoming && <i className="not-italic text-gray-600">{formatMoney(r.amount)}</i>}</span>
-                    {!noBalance && <span className="c-bal">{formatMoney(r.balance)}</span>}
+                    <span className="c-wd text-[#8A1C1C]">{r.type === "expense" && <Said column="Withdrawal"><i className="not-italic sm-only">-</i>{formatMoney(r.amount)}</Said>}
+                        {r.type === "transfer" && !r.incoming && <Said column="Withdrawal"><i className="not-italic text-gray-600">{formatMoney(r.amount)}</i></Said>}</span>
+                    <span className="c-dp text-[#1F6B3A]">{r.type === "income" && <Said column="Deposit"><i className="not-italic sm-only">+</i>{formatMoney(r.amount)}</Said>}
+                        {r.type === "transfer" && r.incoming && <Said column="Deposit"><i className="not-italic text-gray-600">{formatMoney(r.amount)}</i></Said>}</span>
+                    {!noBalance && <span className="c-bal"><Said column="Balance">{formatMoney(r.balance)}</Said></span>}
                     {onRemove && <button onClick={() => onRemove(r)} className="c-del press text-[#8A1C1C] text-xl cursor-pointer"
                                          aria-label={`Delete ${r.name}`}>×</button>}
                 </div>

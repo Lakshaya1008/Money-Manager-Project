@@ -146,7 +146,7 @@ const Filter = () => {
         const found = statementRows(rows, applied);
         return applied.type === "all" ? found : found.filter((t) => t.type === applied.type);
     }, [rows, applied]);
-    const onScreen = entries.slice(0, limit);
+    const onScreen = useMemo(() => entries.slice(0, limit), [entries, limit]);
     const all = entries.length <= limit;
     // A running balance means something only where the rows follow one another: every kind, by date.
     const ruled = showAll && applied.sortField === "date";
@@ -155,11 +155,23 @@ const Filter = () => {
         brought: broughtForward(entries, book.accounts, applied.account, applied.sortOrder),
         carried: (applied.sortOrder === "desc" ? entries[0] : entries.at(-1)).balance,
     } : null), [ruled, entries, book, applied]);
+    // Each total adds up the column it stands under.
     const totals = useMemo(() => {
         const of = (type) => sum(entries.filter((e) => e.type === type));
-        if (showAll) return [{label: "Money in shown", moneyIn: of("income")}, {label: "Spent shown", spent: of("expense")}];
-        return [{label: "Total shown", [applied.type === "income" ? "moneyIn" : "spent"]: sum(entries)}];
-    }, [entries, showAll, applied.type]);
+        const transfers = entries.filter((e) => e.type === "transfer");
+        // on one account a transfer comes in or goes out; across all of them it only moves
+        const moved = applied.account
+            ? [{label: "Moved in", moneyIn: sum(transfers.filter((e) => e.incoming)), moved: true},
+                {label: "Moved out", spent: sum(transfers.filter((e) => !e.incoming)), moved: true}]
+                .filter((t) => (t.moneyIn ?? t.spent) > 0)
+            : [];
+        if (showAll) return [{label: "Money in shown", moneyIn: of("income")}, {label: "Spent shown", spent: of("expense")}, ...moved];
+        if (applied.type !== "transfer") return [{label: "Total shown", [applied.type === "income" ? "moneyIn" : "spent"]: sum(entries)}];
+        return applied.account ? moved : [{label: "Total moved", spent: sum(entries), moved: true}];
+    }, [entries, showAll, applied]);
+    // cards are not in the all-accounts balance, so what is spent on them does not come off it
+    const cards = ends && !applied.account && entries.some((e) =>
+        book.accounts.some((a) => a.type === "CARD" && (a.id === e.accountId || a.id === e.toAccountId)));
     const figures = useMemo(() => [
         ...totals.map((t) => ({amount: t.moneyIn ?? t.spent, balance: 0})),
         ...(ends ? [{amount: 0, balance: ends.brought}, {amount: 0, balance: ends.carried}] : []),
@@ -268,7 +280,7 @@ const Filter = () => {
                         {!loading && entries.length === 0 && <p className="p-4 text-gray-600">Nothing matches these filters</p>}
                         {loading && <p className="p-4 text-gray-600">Loading entries…</p>}
                         {entries.length > 0 && (
-                            <Book rows={onScreen} noBalance={!ruled} figures={figures} className="border-0" message={end(true)}
+                            <Book rows={onScreen} noBalance={!ruled} figures={figures} className="border-0!" message={end(true)}
                                   bottom={<>
                                       {!all && (
                                           <button type="button" className="w-full min-h-12 text-purple-700 underline cursor-pointer border-t border-[#C9D8E6]"
@@ -278,6 +290,8 @@ const Filter = () => {
                                       )}
                                       {all && end(false)}
                                       {totals.map((t) => <Line key={t.label} {...t}/>)}
+                                      {cards && <p className="px-3 py-2 text-sm text-gray-600 border-t border-[#C9D8E6]">
+                                          The balance leaves cards out, so card spending and card payments do not add up with it.</p>}
                                   </>}/>
                         )}
                     </section>

@@ -79,6 +79,9 @@ body {
 .c-bal { grid-area: bal; justify-self: end; font-size: 14px; }
 .c-wd, .c-dp, .c-bal { overflow-wrap: anywhere; text-align: right; min-width: 0; }
 .c-del { grid-area: del; height: 44px; }
+/* a total or a carried balance is one line, its figure beside its name */
+.row-line { grid-template-areas: "what what amt del"; }
+.row-line .c-bal { grid-area: amt; }
 
 /* One line per entry, unless the figures are so long that the name would be squeezed (book-tight, see Book.jsx) */
 @container (min-width: 700px) {
@@ -93,6 +96,7 @@ body {
     .c-head { font-size: 13px; }
     .row-head span { font-size: 13px; }
     .c-wd { grid-area: wd; }
+    .row-line .c-bal { grid-area: bal; }
     .c-dp { grid-area: dp; }
     .c-wd:empty, .c-dp:empty { display: block; }
     .sm-only { display: none; }
