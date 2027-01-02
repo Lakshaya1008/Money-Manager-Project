@@ -21,9 +21,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -130,8 +132,7 @@ public class AccountService {
             }
         }
         for (AccountEntity person : accounts.findDuePeople(profileId)) {
-            BigDecimal owed = person.getOpeningBalance().add(accounts.sum(person.getId())).negate();
-            comingUp(coming, person, "Money you owe", owed, person.getDueDate(), today, days);
+            comingUp(coming, person, "Money you owe", balance(person).negate(), person.getDueDate(), today, days);
         }
         return coming;
     }
@@ -163,6 +164,15 @@ public class AccountService {
         if (dto.name() == null) {
             throw new ValidationException("name", "Name is required");
         }
+        if (dto.type() == AccountType.PERSON) {
+            var closed = accounts.findByProfileIdOrderById(me.getId()).stream()
+                    .filter(a -> a.getType() == AccountType.PERSON && a.isArchived()
+                            && a.getName().equalsIgnoreCase(dto.name().trim()))
+                    .findFirst();
+            if (closed.isPresent()) {
+                return reopen(closed.get(), dto, me);
+            }
+        }
         if (accounts.countByProfileId(me.getId()) >= MAX_ACCOUNTS) {
             throw new ValidationException("name", "You have reached the limit of " + MAX_ACCOUNTS + " accounts");
         }
@@ -170,6 +180,44 @@ public class AccountService {
         apply(account, dto, BigDecimal.ZERO);
         AccountEntity saved = accounts.save(account);
         return toDTO(saved, BigDecimal.ZERO, List.of(), bill(saved));
+    }
+
+    private AccountDTO reopen(AccountEntity person, AccountDTO dto, ProfileEntity me) {
+        person.setArchived(false);
+        person.setRequestKey(dto.requestKey()); // so that sending this again finds them, and adds no second one
+        forgetDate(person);
+        apply(person, dto, sums(me.getId()).getOrDefault(person.getId(), BigDecimal.ZERO));
+        return list(me.getId()).stream().filter(a -> a.id().equals(person.getId())).findFirst().orElseThrow();
+    }
+
+    /**
+     * Called before entries change, and what it returns is run after. A date to pay back by belongs to one debt: it
+     * goes once that debt is paid off or turns the other way round.
+     */
+    public Runnable keepingDates(ProfileEntity me, Long... ids) {
+        Map<AccountEntity, Integer> sides = new HashMap<>();
+        for (Long id : ids) {
+            if (id != null) {
+                accounts.findByIdAndProfileId(id, me.getId()).filter(a -> a.getType() == AccountType.PERSON)
+                        .ifPresent(a -> sides.put(a, balance(a).signum()));
+            }
+        }
+        return () -> sides.forEach((person, side) -> {
+            if (side != 0 && balance(person).signum() != side) {
+                forgetDate(person);
+            }
+        });
+    }
+
+    // what it stands at today: entries dated ahead have not happened yet
+    private BigDecimal balance(AccountEntity account) {
+        LocalDateTime now = DateRange.day(LocalDate.now(clock)).end();
+        return account.getOpeningBalance().add((BigDecimal) accounts.statementSums(account.getId(), now, now).get(0)[0]);
+    }
+
+    private static void forgetDate(AccountEntity person) {
+        person.setDueDate(null);
+        person.setRemindedFor(null);
     }
 
     @Transactional
@@ -259,6 +307,12 @@ public class AccountService {
         }
         if (dto.creditLimit() != null && account.getType() == AccountType.CARD) {
             account.setCreditLimit(dto.creditLimit().signum() == 0 ? null : dto.creditLimit());
+        }
+        if (dto.balance() != null && account.getType() == AccountType.PERSON) {
+            int side = account.getOpeningBalance().add(sum).signum();
+            if (side != 0 && dto.balance().signum() != side) {
+                forgetDate(account); // a date typed with this change is set below
+            }
         }
         if (dto.balance() != null) {
             account.setOpeningBalance(dto.balance().subtract(sum));

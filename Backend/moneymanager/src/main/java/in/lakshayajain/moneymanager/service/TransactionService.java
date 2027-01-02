@@ -77,7 +77,9 @@ public class TransactionService {
                 entry.setReferenceNo(reference);
             }
         }
+        Runnable dates = accounts.keepingDates(me, entry.from().getId(), id(entry.to()));
         TransactionDTO saved = toDTO(transactions.save(entry));
+        dates.run();
         // a shop is where money is spent: a refund from it must not change what it is filed under
         if (dto.merchant() != null && !dto.merchant().isBlank() && dto.type() == TransactionType.EXPENSE) {
             rules.remember(me.getId(), dto.merchant(), saved.categoryId());
@@ -106,7 +108,9 @@ public class TransactionService {
         entry.setRecurringId(instruction.getId());
         entry.setDueDate(due);
         entry.post(instruction.getAccount(), null, amount);
+        Runnable dates = accounts.keepingDates(instruction.getProfile(), instruction.getAccount().getId());
         transactions.save(entry);
+        dates.run();
     }
 
     @Transactional(readOnly = true)
@@ -123,15 +127,21 @@ public class TransactionService {
             throw new ValidationException("type", "The type of an entry cannot be changed");
         }
         keepHistory(entry);
+        Runnable dates = accounts.keepingDates(me, entry.from().getId(), id(entry.to()), dto.accountId(), dto.toAccountId());
         apply(entry, dto, me);
-        return toDTO(transactions.save(entry));
+        TransactionDTO saved = toDTO(transactions.save(entry));
+        dates.run();
+        return saved;
     }
 
     @Transactional
     public void delete(Long id) {
-        TransactionEntity entry = mine(id, profiles.getCurrentProfile());
+        ProfileEntity me = profiles.getCurrentProfile();
+        TransactionEntity entry = mine(id, me);
         keepHistory(entry);
+        Runnable dates = accounts.keepingDates(me, entry.from().getId(), id(entry.to()));
         transactions.delete(entry);
+        dates.run();
     }
 
     /** The current user's entries. An account id of 0 means any account. */
@@ -181,6 +191,10 @@ public class TransactionService {
         };
         Sort.Direction direction = "asc".equalsIgnoreCase(order) ? Sort.Direction.ASC : Sort.Direction.DESC;
         return Sort.by(direction, column, "id");
+    }
+
+    private static Long id(AccountEntity account) {
+        return account == null ? null : account.getId();
     }
 
     private TransactionEntity mine(Long id, ProfileEntity me) {

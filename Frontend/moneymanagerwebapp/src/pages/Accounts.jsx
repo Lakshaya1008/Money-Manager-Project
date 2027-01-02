@@ -149,6 +149,7 @@ const LendForm = ({people, accounts, onSave}) => {
             <Field label="Pay back by (optional)">
                 <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="field w-full"/>
             </Field>
+            <p className="text-xs text-gray-600 -mt-2 mb-3">One date covers everything between you and this person.</p>
             <Save saving={saving}/>
         </form>
     );
@@ -207,16 +208,17 @@ const Accounts = () => {
         load();
     }, []);
 
-    // Every change goes through here: the passbook kept for the next turn is out of date after it.
+    // Every change goes through here: the passbook kept for the next turn is out of date after it, and so is
+    // this page even when the change failed, since a save whose answer was lost still happened.
     const change = async (send, fallback) => {
         try {
             await send();
             setOpen(null);
-            readAgain();
-            await load();
         } catch (error) {
             toast.error(errorText(error, fallback));
         }
+        readAgain();
+        await load();
     };
 
     // A new thing carries a key, so that saving it again after a lost answer adds it once.
@@ -245,26 +247,25 @@ const Accounts = () => {
     const main = (money.find((a) => a.isDefault && spendable(a)) ?? money.find(spendable))?.id;
     const link = "underline text-purple-700 cursor-pointer py-1";
 
-    // A person not there yet gets an account first. Its key is kept until the money is saved too, so that
-    // pressing Save again after a failure adds neither twice.
+    // A person not there yet gets an account first. Both keys are kept until every step is saved, so that pressing
+    // Save again after a failure adds neither twice. The date goes last: money that turns a debt round drops it.
     const lend = ({way, name, amount, accountId, date, due}) => change(async () => {
-        const known = people.find((a) => !a.archived && a.name.toLowerCase() === name.toLowerCase());
-        let id = known?.id;
-        if (!known) {
-            const body = {name, type: "PERSON", ...(due && {dueDate: due})};
-            id = (await axiosConfig.post(API_ENDPOINTS.ACCOUNTS, {...body, requestKey: keyFor(personKey, body)})).data.id;
-        } else if (due || Number(known.balance) === 0) {
-            // settled before: the old date is not this loan's
-            await axiosConfig.put(API_ENDPOINTS.ACCOUNT(id), {dueDate: due});
+        let id = people.find((a) => !a.archived && a.name.toLowerCase() === name.toLowerCase())?.id;
+        if (!id) {
+            const person = {name, type: "PERSON"};
+            id = (await axiosConfig.post(API_ENDPOINTS.ACCOUNTS, {...person, requestKey: keyFor(personKey, person)})).data.id;
         }
-        await addOnce(API_ENDPOINTS.TRANSACTIONS, {
+        const entry = {
             type: "transfer",
             name: way === "lent" ? `Lent to ${name}` : `Borrowed from ${name}`,
             amount,
             ...(way === "lent" ? {accountId, toAccountId: id} : {accountId: id, toAccountId: accountId}),
             ...(date !== todayInputValue() && {date}),
-        });
+        };
+        await axiosConfig.post(API_ENDPOINTS.TRANSACTIONS, {...entry, requestKey: keyFor(sentKey, entry)});
+        if (due) await axiosConfig.put(API_ENDPOINTS.ACCOUNT(id), {dueDate: due});
         personKey.current = null;
+        sentKey.current = null;
     }, "Could not save it");
 
     // A transfer filled in with what is left, either way round.

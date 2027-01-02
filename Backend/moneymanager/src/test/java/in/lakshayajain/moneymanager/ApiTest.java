@@ -80,6 +80,8 @@ class ApiTest {
     java.time.Clock clock;
     @Autowired
     ProfileService profiles;
+    @Autowired
+    in.lakshayajain.moneymanager.service.AccountService accountService;
     @MockitoBean
     EmailService emailService;
 
@@ -1527,6 +1529,47 @@ class ApiTest {
         // without a date it is not counted
         assertEquals(204, call("PUT", "/accounts/" + priya, token, "{\"dueDate\":\"\"}").status());
         assertEquals(0, call("GET", "/insights/safe-to-spend", token, null).body().get("bills").asInt());
+    }
+
+    @Test
+    void aPayBackDateBelongsToOneDebtAndAClosedPersonComesBack() throws Exception {
+        String email = newEmail();
+        String token = newAccount(email);
+        switchEmails(token, true);
+        long cash = cash(token);
+        String due = LocalDate.now(clock).plusDays(2).toString();
+        String ravi = "{\"name\":\"Ravi\",\"type\":\"PERSON\",\"dueDate\":\"" + due + "\"}";
+        long id = openAccount(token, ravi);
+
+        transfer(token, id, cash, "500", ""); // borrowed, to be paid back by the date
+        transfer(token, cash, id, "100", ""); // part of it: still the same debt
+        assertEquals(due, person(token, id).get("dueDate").asString());
+        // a repayment dated ahead has not happened
+        transfer(token, cash, id, "400", ",\"date\":\"" + LocalDate.now(clock).plusDays(1) + "\"");
+        assertEquals(1, accountService.billsComingUp(idOf(email), 3).size());
+        assertEquals(due, person(token, id).get("dueDate").asString());
+        jdbc.update("DELETE FROM transactions WHERE profile_id = ? AND date > ?", idOf(email),
+                java.sql.Timestamp.valueOf(LocalDate.now(clock).atTime(23, 59, 59)));
+
+        transfer(token, cash, id, "400", ""); // paid off
+        assertTrue(person(token, id).get("dueDate").isNull());
+        assertEquals(204, call("DELETE", "/accounts/" + id, token, null).status());
+        assertEquals(id, openAccount(token, "{\"name\":\"ravi\",\"type\":\"PERSON\"}")); // the same Ravi
+        assertFalse(person(token, id).get("archived").asBoolean());
+
+        transfer(token, cash, id, "300", ""); // now he owes
+        assertEquals(204, call("PUT", "/accounts/" + id, token, "{\"dueDate\":\"" + due + "\"}").status());
+        transfer(token, id, cash, "900", ""); // and now you do: his date is not yours
+        assertTrue(person(token, id).get("dueDate").isNull());
+    }
+
+    private JsonNode person(String token, long id) throws Exception {
+        for (JsonNode a : call("GET", "/accounts", token, null).body()) {
+            if (a.get("id").asLong() == id) {
+                return a;
+            }
+        }
+        throw new AssertionError("no account " + id);
     }
 
     private Reply changeInstruction(String token, long id, int day, String extra) throws Exception {

@@ -42,7 +42,8 @@ public class InsightsService {
     private final Clock clock;
 
     /** The money you have: never a card or a person, nor an account left out of safe to spend. */
-    private record Money(List<AccountDTO> accounts, Set<Long> counted, Set<Long> leftOut, BigDecimal now) {
+    private record Money(List<AccountDTO> accounts, Set<Long> counted, Set<Long> leftOut, BigDecimal now,
+                         List<TransactionDTO> ahead) {
     }
 
     /** Something that will move that money: a standing instruction's date, a card bill, or money to pay back. */
@@ -161,11 +162,11 @@ public class InsightsService {
         Set<Long> leftOut = mine.stream().filter(a -> a.type().spendable() && !a.inSafeToSpend())
                 .map(AccountDTO::id).collect(Collectors.toSet());
         // balances take in entries dated ahead too, and that money has not moved yet
-        DateRange ahead = DateRange.of(today.plusDays(1).atStartOfDay(), null);
+        List<TransactionDTO> ahead = transactions.search(EnumSet.allOf(TransactionType.class),
+                DateRange.of(today.plusDays(1).atStartOfDay(), null), "");
         BigDecimal now = sum(mine.stream().filter(a -> counted.contains(a.id())).map(AccountDTO::balance).toList())
-                .subtract(sum(transactions.search(EnumSet.allOf(TransactionType.class), ahead, "").stream()
-                        .map(t -> change(t, counted)).toList()));
-        return new Money(mine, counted, leftOut, now);
+                .subtract(changes(ahead, counted));
+        return new Money(mine, counted, leftOut, now, ahead);
     }
 
     private List<Due> dues(ProfileEntity me, Money money, LocalDate last) {
@@ -186,10 +187,11 @@ public class InsightsService {
                 dues.add(new Due(a.name() + " bill", a.bill().unpaid(), a.bill().dueDate(), false));
             }
             // what you owe a person counts once it has a date to be paid back by
-            if (a.dueDate() != null && !a.archived() && a.balance().signum() < 0) {
+            if (a.dueDate() != null && !a.archived()) {
                 LocalDate date = LocalDate.parse(a.dueDate());
-                if (!date.isAfter(last)) {
-                    dues.add(new Due("Pay back " + a.name(), a.balance().negate(), date, false));
+                BigDecimal owed = changes(money.ahead(), Set.of(a.id())).subtract(a.balance());
+                if (owed.signum() > 0 && !date.isAfter(last)) {
+                    dues.add(new Due("Pay back " + a.name(), owed, date, false));
                 }
             }
         }
@@ -206,6 +208,10 @@ public class InsightsService {
                 .perDay(perDay).leftToday(perDay.subtract(spentToday))
                 // short is about the money there now, today's spending gone
                 .shortBy(bills.add(keep).subtract(money).max(BigDecimal.ZERO));
+    }
+
+    private static BigDecimal changes(List<TransactionDTO> entries, Set<Long> counted) {
+        return sum(entries.stream().map(t -> change(t, counted)).toList());
     }
 
     // what an entry did to the money in the counted accounts
