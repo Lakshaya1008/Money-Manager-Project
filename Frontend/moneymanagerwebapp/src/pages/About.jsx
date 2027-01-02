@@ -32,6 +32,7 @@ const About = () => {
                            className="dot inline-block py-3 text-lg underline text-purple-700">GitHub: Lakshaya1008</a>
                         <p className="flex gap-6">
                             <Link to="/privacy" className="py-2 underline text-purple-700">Privacy</Link>
+                            <Link to="/terms" className="py-2 underline text-purple-700">Terms</Link>
                             <Link to="/contact" className="py-2 underline text-purple-700">Contact</Link>
                         </p>
                     </div>

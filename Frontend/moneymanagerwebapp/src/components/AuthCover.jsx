@@ -16,6 +16,7 @@ const TITLES = {
     "/activate": "Activate your account",
     "/unsubscribe": "Reminder and report emails",
     "/privacy": "Privacy",
+    "/terms": "Terms",
     "/contact": "Contact",
 };
 
@@ -52,6 +53,7 @@ const AuthCover = ({children}) => {
                 </main>
                 <footer className="flex justify-center gap-6 text-sm">
                     <Link to="/privacy" className="text-purple-700 underline py-2">Privacy</Link>
+                    <Link to="/terms" className="text-purple-700 underline py-2">Terms</Link>
                     <Link to="/contact" className="text-purple-700 underline py-2">Contact</Link>
                 </footer>
             </div>

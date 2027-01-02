@@ -25,12 +25,13 @@ const Unsubscribe = lazyPage(() => import("./pages/Unsubscribe.jsx"));
 const NotFound = lazyPage(() => import("./pages/NotFound.jsx"));
 const Privacy = lazyPage(() => import("./pages/Privacy.jsx"));
 const Contact = lazyPage(() => import("./pages/Contact.jsx"));
+const Terms = lazyPage(() => import("./pages/Terms.jsx"));
 
 const TITLES = {"/home": "", "/login": "Sign in", "/signup": "Sign up", "/activate": "Activate",
     "/forgot-password": "Forgot password", "/reset-password": "Reset password", "/unsubscribe": "Emails",
     "/dashboard": "Passbook", "/profile": "Profile", "/category": "Categories", "/filter": "Statements",
     "/about": "About", "/privacy": "Privacy", "/contact": "Contact", "/income": "Passbook", "/expense": "Passbook",
-    "/": ""};
+    "/": "", "/terms": "Terms"};
 
 const Title = () => {
     const {pathname} = useLocation();
@@ -104,6 +105,7 @@ const App = () => {
                 <Route path="/reset-password" element={<ResetPassword />} />
                 <Route path="/unsubscribe" element={<Unsubscribe />} />
                 <Route path="/privacy" element={<Privacy />} />
+                <Route path="/terms" element={<Terms />} />
                 <Route path="/contact" element={<Contact />} />
 
                 {/* Protected routes */}
