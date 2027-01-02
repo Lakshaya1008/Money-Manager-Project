@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /activate
+Disallow: /reset-password
+Disallow: /unsubscribe
+
+Sitemap: https://money.lakshayajain.dev/sitemap.xml
