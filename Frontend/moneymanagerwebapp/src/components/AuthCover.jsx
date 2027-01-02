@@ -1,5 +1,6 @@
 import {Link, useLocation} from "react-router";
 import Logo from "./Logo.jsx";
+import {pagePath} from "../util/pagePath.js";
 
 const POINTS = [
     "Type 250 swiggy and it is written in, with the balance",
@@ -14,11 +15,13 @@ const TITLES = {
     "/reset-password": "Reset password",
     "/activate": "Activate your account",
     "/unsubscribe": "Reminder and report emails",
+    "/privacy": "Privacy",
+    "/contact": "Contact",
 };
 
 // Sign-in and account pages: the passbook cover on one side, the form on the other.
 const AuthCover = ({children}) => {
-    const {pathname} = useLocation();
+    const pathname = pagePath(useLocation().pathname);
     const [to, label] = pathname === "/login" ? ["/signup", "Get started"] : ["/login", "Sign in"];
 
     return (
@@ -43,10 +46,14 @@ const AuthCover = ({children}) => {
                 </nav>
                 <main className="flex-grow flex items-start sm:items-center justify-center py-4">
                     <div className="panel w-full max-w-md">
-                        <h1 className="panel-head">{TITLES[pathname]}</h1>
+                        <h1 className="panel-head">{TITLES[pathname] ?? "Page not found"}</h1>
                         <div className="p-6 sm:p-8">{children}</div>
                     </div>
                 </main>
+                <footer className="flex justify-center gap-6 text-sm">
+                    <Link to="/privacy" className="text-purple-700 underline py-2">Privacy</Link>
+                    <Link to="/contact" className="text-purple-700 underline py-2">Contact</Link>
+                </footer>
             </div>
         </div>
     );

@@ -52,7 +52,16 @@ public class ProfileEntity {
 
     @Builder.Default
     @Column(name = "emails_enabled", nullable = false)
-    private boolean emailsEnabled = true;
+    private boolean remindersEnabled = true;
+
+    @Builder.Default
+    @Column(name = "reports_enabled", nullable = false)
+    private boolean reportsEnabled = true;
+
+    /** False only for a new account that has not yet answered which emails it wants. */
+    @Builder.Default
+    @Column(name = "emails_asked", nullable = false)
+    private boolean emailsAsked = true;
 
     @Column(name = "activation_token")
     private String activationToken;

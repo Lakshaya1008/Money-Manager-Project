@@ -84,7 +84,7 @@ Money Manager is a personal income and expense tracker. You sign up, activate th
 ### 👤 Profile and About
 - The profile opens like the first page of a passbook: account number, name, email and date of issue
 - Upload a photo (Cloudinary) or choose a DiceBear avatar, change name and password
-- Turn reminder and report emails on or off
+- Turn the daily reminder and the daily report on or off, each on its own
 - An About page with the maker's stamp
 
 ### ⏰ Emails
