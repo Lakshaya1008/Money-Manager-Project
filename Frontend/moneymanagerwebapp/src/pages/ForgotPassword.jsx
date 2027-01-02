@@ -56,7 +56,7 @@ const ForgotPassword = () => {
                                     If you have an account, we've sent a password reset link to your email.
                                     Check your inbox (and spam folder).
                                 </p>
-                                <p className="text-xs text-gray-400">The link expires in 1 hour.</p>
+                                <p className="text-sm text-gray-600">The link expires in 1 hour.</p>
                                 <Link
                                     to="/login"
                                     className="mt-2 text-sm font-medium text-purple-700 hover:underline"

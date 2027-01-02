@@ -123,7 +123,7 @@ const ProfilePhotoSelector = ({ setImage, currentImageUrl }) => {
                         <Upload size={14} />
                         {previewUrl ? "Change photo" : "Select photo"}
                     </button>
-                    <p className="text-[11px] text-gray-400">JPG, PNG or GIF — max 5MB</p>
+                    <p className="text-sm text-gray-600">JPG, PNG or GIF — max 5MB</p>
                 </div>
             )}
 
@@ -181,7 +181,7 @@ const ProfilePhotoSelector = ({ setImage, currentImageUrl }) => {
                             );
                         })}
                     </div>
-                    <p className="text-[11px] text-gray-400 text-center mt-2">
+                    <p className="text-sm text-gray-600 text-center mt-2">
                         Use arrows to explore {AVATAR_STYLES.length} styles · 12 avatars each
                     </p>
                 </div>

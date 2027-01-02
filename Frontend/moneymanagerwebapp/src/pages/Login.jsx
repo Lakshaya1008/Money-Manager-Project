@@ -114,7 +114,7 @@ const Login = () => {
                                 <div className="flex justify-end mt-1">
                                     <Link
                                         to="/forgot-password"
-                                        className="text-xs text-purple-700 hover:text-purple-900 hover:underline"
+                                        className="text-sm text-purple-700 hover:text-purple-900 hover:underline"
                                     >
                                         Forgot password?
                                     </Link>

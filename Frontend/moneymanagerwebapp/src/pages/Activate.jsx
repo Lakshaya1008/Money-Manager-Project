@@ -74,7 +74,7 @@ const Activate = () => {
                             className="mx-auto text-purple-500 animate-spin mb-4"
                         />
                         <h2 className="text-xl font-semibold text-gray-700">Activating your account…</h2>
-                        <p className="text-gray-400 text-sm mt-2">Please wait a moment.</p>
+                        <p className="text-gray-600 text-sm mt-2">Please wait a moment.</p>
                     </>
                 )}
 
