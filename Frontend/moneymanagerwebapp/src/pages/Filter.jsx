@@ -6,11 +6,10 @@ import { Link } from "react-router";
 import axiosConfig from "../util/axiosConfig.jsx";
 import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
-import { formatDate, formatMoney } from "../util/util.js";
-import { passbookRows, statementRows, totalOf as sum } from "../util/passbook.js";
+import { broughtForward, passbookRows, statementRows, totalOf as sum } from "../util/passbook.js";
 import { readEntries } from "../util/passbookStore.js";
 import { hiddenKeys, watchHidden } from "../util/deletes.js";
-import Book from "../components/Book.jsx";
+import Book, { Line } from "../components/Book.jsx";
 import Calendar from "../components/Calendar.jsx";
 import { saveReport } from "../util/saveReport.js";
 
@@ -147,13 +146,30 @@ const Filter = () => {
         const found = statementRows(rows, applied);
         return applied.type === "all" ? found : found.filter((t) => t.type === applied.type);
     }, [rows, applied]);
-    const total = sum(entries);
     const onScreen = entries.slice(0, limit);
-    const SIGNS = {income: "+", expense: "-", transfer: ""};
-    const signed = (amount) => `${SIGNS[applied.type] ?? ""}₹${formatMoney(amount)}`;
-    // The amount column is as wide as its longest figure, so none breaks or spills out. Names give up the room.
-    // The print font's characters are all 0.6 of the font size wide.
-    const longest = showAll ? 8 : entries.reduce((most, t) => Math.max(most, signed(t.amount).length), 8);
+    const all = entries.length <= limit;
+    // A running balance means something only where the rows follow one another: every kind, by date.
+    const ruled = showAll && applied.sortField === "date";
+    // brought and carried forward also go while a name is searched: the rows then skip entries
+    const ends = useMemo(() => (ruled && !applied.keyword && entries.length ? {
+        brought: broughtForward(entries, book.accounts, applied.account, applied.sortOrder),
+        carried: (applied.sortOrder === "desc" ? entries[0] : entries.at(-1)).balance,
+    } : null), [ruled, entries, book, applied]);
+    const totals = useMemo(() => {
+        const of = (type) => sum(entries.filter((e) => e.type === type));
+        if (showAll) return [{label: "Money in shown", moneyIn: of("income")}, {label: "Spent shown", spent: of("expense")}];
+        return [{label: "Total shown", [applied.type === "income" ? "moneyIn" : "spent"]: sum(entries)}];
+    }, [entries, showAll, applied.type]);
+    const figures = useMemo(() => [
+        ...totals.map((t) => ({amount: t.moneyIn ?? t.spent, balance: 0})),
+        ...(ends ? [{amount: 0, balance: ends.brought}, {amount: 0, balance: ends.carried}] : []),
+    ], [totals, ends]);
+    const end = (top) => {
+        if (!ends) return null;
+        return (applied.sortOrder === "desc") === top
+            ? <Line label="Carried forward" balance={ends.carried}/>
+            : <Line label="Brought forward" balance={ends.brought}/>;
+    };
     const field = "field w-full";
     const label = "block text-sm font-medium mb-1";
 
@@ -250,46 +266,19 @@ const Filter = () => {
                             )}
                         </div>
                         {!loading && entries.length === 0 && <p className="p-4 text-gray-600">Nothing matches these filters</p>}
-                        {showAll && entries.length > 0 && <Book rows={onScreen} className="border-0" />}
-                        {!showAll && entries.length > 0 && (
-                            <table className="w-full table-fixed">
-                                <thead className="text-[13px] text-left">
-                                    <tr className="border-b border-[#C9D8E6]">
-                                        <th className="px-4 py-2 w-36 hidden sm:table-cell">Date</th>
-                                        <th className="px-4 py-2">Particulars</th>
-                                        <th className="px-4 py-2 hidden md:table-cell w-1/5">Head</th>
-                                        <th className="px-4 py-2 text-right text-base" style={{width: `calc(${longest * .6}em + 2rem)`}}>
-                                            <span className="text-[13px]">Amount</span></th>
-                                    </tr>
-                                </thead>
-                                <tbody className="dot uppercase">
-                                    {onScreen.map((t) => (
-                                        <tr key={t.id} className="border-b border-[#C9D8E6]">
-                                            <td className="px-4 py-3 text-sm whitespace-nowrap hidden sm:table-cell">{formatDate(t.date)}</td>
-                                            <td className="px-4 py-3 truncate">{t.name}
-                                                <span className="block sm:hidden text-[13px] text-gray-600">{formatDate(t.date)}</span></td>
-                                            <td className="px-4 py-3 text-sm truncate text-gray-600 hidden md:table-cell">{t.categoryName}</td>
-                                            <td className={`px-4 py-3 text-right whitespace-nowrap ${{income: "text-[#1F6B3A]", expense: "text-[#8A1C1C]"}[applied.type] ?? ""}`}>
-                                                {signed(t.amount)}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        )}
-                        {entries.length > 0 && (showAll
-                            ? [["Money in shown", "income"], ["Spent shown", "expense"]]
-                            : [["Total shown", null]]).map(([name, kind]) => (
-                            <p key={name} className="flex justify-between gap-3 px-4 py-3 bg-purple-50 font-semibold">
-                                <span>{name}</span>
-                                <span className="dot">₹{formatMoney(kind ? sum(entries.filter((e) => e.type === kind)) : total)}</span>
-                            </p>
-                        ))}
                         {loading && <p className="p-4 text-gray-600">Loading entries…</p>}
-                        {entries.length > limit && (
-                            <button type="button" className="w-full min-h-12 text-purple-700 underline cursor-pointer"
-                                    onClick={() => setLimit((n) => n + PAGE_SIZE)}>
-                                Show more
-                            </button>
+                        {entries.length > 0 && (
+                            <Book rows={onScreen} noBalance={!ruled} figures={figures} className="border-0" message={end(true)}
+                                  bottom={<>
+                                      {!all && (
+                                          <button type="button" className="w-full min-h-12 text-purple-700 underline cursor-pointer border-t border-[#C9D8E6]"
+                                                  onClick={() => setLimit((n) => n + PAGE_SIZE)}>
+                                              Show more
+                                          </button>
+                                      )}
+                                      {all && end(false)}
+                                      {totals.map((t) => <Line key={t.label} {...t}/>)}
+                                  </>}/>
                         )}
                     </section>
 

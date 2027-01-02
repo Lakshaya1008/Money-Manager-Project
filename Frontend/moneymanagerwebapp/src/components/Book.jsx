@@ -6,11 +6,25 @@ import {columnsFit, moneyColumns} from "../util/passbook.js";
 // Marks an entry a standing instruction wrote.
 const stamp = (r) => r.recurringId && <span className="stamp">Monthly</span>;
 
+// A line of the page that is not an entry: a balance carried over, or a total.
+export const Line = ({label, balance, moneyIn, spent}) => (
+    <div className="row">
+        <span className="c-what uppercase">{label}</span>
+        {spent !== undefined && <span className="c-wd text-[#8A1C1C]">{formatMoney(spent)}</span>}
+        {moneyIn !== undefined && <span className="c-dp text-[#1F6B3A]">{formatMoney(moneyIn)}</span>}
+        {balance !== undefined && <span className="c-bal">{formatMoney(balance)}</span>}
+    </div>
+);
+Line.propTypes = {label: PropTypes.string.isRequired, balance: PropTypes.number, moneyIn: PropTypes.number, spent: PropTypes.number};
+
 // A ruled passbook page of entries. Without onEdit and onRemove it is only read, as in Statements.
-const Book = ({rows, printed, onEdit, onRemove, className = "", top, message, bottom}) => {
+// noBalance: for rows that do not follow one another, such as one kind of entry. figures: the amounts and
+// balances written on its other lines, so that the columns hold them too.
+const Book = ({rows, printed, onEdit, onRemove, className = "", top, message, bottom, noBalance, figures = []}) => {
     const book = useRef(null);
     const [width, setWidth] = useState(0);
-    const columns = useMemo(() => moneyColumns(rows), [rows]);
+    const measured = useMemo(() => moneyColumns([...rows, ...figures]), [rows, figures]);
+    const columns = noBalance ? {...measured, balance: 0} : measured;
 
     // Measured before the first paint, so a page turns in already laid out.
     useLayoutEffect(() => {
@@ -29,7 +43,7 @@ const Book = ({rows, printed, onEdit, onRemove, className = "", top, message, bo
             {top}
             <div className="row row-head" aria-hidden="true">
                 <span className="c-date">Date</span><span className="c-what">Particulars</span><span className="c-head">Head</span>
-                <span className="c-wd">Withdrawals</span><span className="c-dp">Deposits</span><span className="c-bal">Balance</span>
+                <span className="c-wd">Withdrawals</span><span className="c-dp">Deposits</span>{!noBalance && <span className="c-bal">Balance</span>}
             </div>
             {message}
             {/* shortcut: every entry is drawn at once; page the list if passbooks reach a few thousand rows */}
@@ -45,7 +59,7 @@ const Book = ({rows, printed, onEdit, onRemove, className = "", top, message, bo
                         {r.type === "transfer" && !r.incoming && <i className="not-italic text-gray-600">{formatMoney(r.amount)}</i>}</span>
                     <span className="c-dp text-[#1F6B3A]">{r.type === "income" && <><i className="not-italic sm-only">+</i>{formatMoney(r.amount)}</>}
                         {r.type === "transfer" && r.incoming && <i className="not-italic text-gray-600">{formatMoney(r.amount)}</i>}</span>
-                    <span className="c-bal">{formatMoney(r.balance)}</span>
+                    {!noBalance && <span className="c-bal">{formatMoney(r.balance)}</span>}
                     {onRemove && <button onClick={() => onRemove(r)} className="c-del press text-[#8A1C1C] text-xl cursor-pointer"
                                          aria-label={`Delete ${r.name}`}>×</button>}
                 </div>
@@ -64,6 +78,8 @@ Book.propTypes = {
     top: PropTypes.node,
     message: PropTypes.node,
     bottom: PropTypes.node,
+    noBalance: PropTypes.bool,
+    figures: PropTypes.array,
 };
 
 export default Book;

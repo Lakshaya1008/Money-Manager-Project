@@ -1,6 +1,6 @@
 // Run: node src/util/passbook.check.js
 import assert from "node:assert/strict";
-import { NEW_OTHER, accountNumber, keyFor, sources, allEntries, chooseHead, columnsFit, guessCategory, moneyColumns, monthTotals,
+import {broughtForward, NEW_OTHER, accountNumber, keyFor, sources, allEntries, chooseHead, columnsFit, guessCategory, moneyColumns, monthTotals,
     openingOf, parseLine, passbookRows, sameEntry, shiftMonth, spendingByHead, statementRows, unbalanced } from "./passbook.js";
 import { deletesSettled, hiddenKeys, hide, sendDelete, unhide, watchHidden } from "./deletes.js";
 
@@ -185,6 +185,13 @@ assert.notEqual(hiddenKeys(), before); // a new set, so the page redraws
 unhide("income-1");
 assert.ok(!hiddenKeys().has("income-1"));
 stop();
+// brought forward: what was held before the oldest row shown, whichever way the list is ordered
+const ledger = [{id: 1, name: "Cash", type: "CASH", openingBalance: 100, balance: 120}];
+const newest = passbookRows([{id: 1, type: "income", accountId: 1, amount: 50, date: "2026-01-01"},
+    {id: 2, type: "expense", accountId: 1, amount: 30, date: "2026-01-02"}], ledger);
+assert.equal(broughtForward(newest, ledger, 0, "desc"), 100);
+assert.equal(broughtForward([...newest].reverse(), ledger, 0, "asc"), 100);
+assert.equal(broughtForward(newest.slice(0, 1), ledger, 0, "desc"), 150);
 console.log("passbook check ok");
 
 // a transfer says where it went, and is money in on the receiving account's tab

@@ -172,6 +172,13 @@ export function passbookRows(entries, accounts, tab) {
         }).reverse();
 }
 
+// What the account, or all of them, held just before the oldest of the rows given.
+export function broughtForward(rows, accounts, tab, sortOrder) {
+    const oldest = sortOrder === "desc" ? rows.at(-1) : rows[0];
+    const ids = new Set(shownOn(accounts, tab).map((a) => a.id));
+    return Math.round((oldest.balance - effect(oldest, ids)) * 100) / 100;
+}
+
 // Accounts whose balance from the server is not their starting figure plus their entries.
 export function unbalanced(entries, accounts) {
     return accounts.filter((a) => {
