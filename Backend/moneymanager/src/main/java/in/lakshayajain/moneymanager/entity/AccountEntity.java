@@ -58,4 +58,7 @@ public class AccountEntity {
     private LocalDate minimumDueOn;
 
     private LocalDate remindedFor;
+
+    /** The columns picked for this account's last bank statement. */
+    private String importColumns;
 }

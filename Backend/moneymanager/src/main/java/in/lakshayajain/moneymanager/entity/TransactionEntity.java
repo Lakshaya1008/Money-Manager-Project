@@ -49,6 +49,10 @@ public class TransactionEntity {
 
     private UUID requestKey;
 
+    /** The bank's number for the payment, if the entry came from a message or a statement. */
+    @Column(updatable = false)
+    private String referenceNo;
+
     /** The debit card or UPI ID used, if one was picked. */
     private Long paymentMethodId;
 

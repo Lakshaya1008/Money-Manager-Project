@@ -27,6 +27,7 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,6 +45,7 @@ public class TransactionService {
     private final AccountService accounts;
     private final ProfileService profiles;
     private final JdbcTemplate jdbc;
+    private final MerchantRules rules;
     private final Clock clock;
 
     @Transactional
@@ -64,8 +66,20 @@ public class TransactionService {
         entry.setType(dto.type());
         entry.setRequestKey(dto.requestKey());
         entry.setDate(LocalDateTime.now(clock));
+        if (dto.referenceNo() != null && !dto.referenceNo().isEmpty()) {
+            String reference = dto.referenceNo().toUpperCase(Locale.ROOT);
+            if (transactions.existsByProfileIdAndReferenceNo(me.getId(), reference)) {
+                throw new ValidationException("referenceNo", "This payment is already in your passbook");
+            }
+            entry.setReferenceNo(reference);
+        }
         apply(entry, dto, me);
-        return toDTO(transactions.save(entry));
+        TransactionDTO saved = toDTO(transactions.save(entry));
+        if (dto.merchant() != null && !dto.merchant().isBlank() && saved.categoryId() != null
+                && dto.type() != TransactionType.TRANSFER) {
+            rules.remember(me.getId(), dto.merchant(), saved.categoryId());
+        }
+        return saved;
     }
 
     private void requireRoom(ProfileEntity me, TransactionType type) {
@@ -265,6 +279,7 @@ public class TransactionService {
                 .recurringId(entry.getRecurringId())
                 .dueDate(entry.getDueDate())
                 .requestKey(entry.getRequestKey())
+                .referenceNo(entry.getReferenceNo())
                 .createdAt(entry.getCreatedAt())
                 .build();
     }

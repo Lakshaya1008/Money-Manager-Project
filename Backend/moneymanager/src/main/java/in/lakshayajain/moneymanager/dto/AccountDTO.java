@@ -43,6 +43,7 @@ public record AccountDTO(
         @Digits(integer = 12, fraction = 2, message = "Minimum due can have up to 12 digits and 2 decimal places")
         BigDecimal minimumDue,
         CardBillDTO bill, // worked out by the server
+        String importColumns, // set when a statement is imported
         List<PaymentMethodDTO> paymentMethods,
         UUID requestKey) { // in a request: sent twice, it adds once
 }

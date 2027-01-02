@@ -1602,6 +1602,99 @@ class ApiTest {
     }
 
     @Test
+    void aPastedMessageFillsAnEntryThatIsSavedOnce() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Eating out");
+        long bank = openAccount(token, "{\"name\":\"HDFC\",\"type\":\"BANK\",\"last4\":\"4321\"}");
+        String pasted = "{\"text\":\"Rs.250.00 debited from A/c XX4321 on 23-12-26 to SWIGGY. UPI Ref 635712345678\"}";
+
+        JsonNode draft = call("POST", "/messages/parse", token, pasted).body();
+        assertEquals(bank, draft.get("accountId").asLong());
+        assertEquals(250, draft.get("amount").asInt());
+        assertTrue(draft.get("categoryId").isNull());
+        assertEquals(0, entriesOf(token)); // reading saves nothing
+
+        String entry = "{\"type\":\"expense\",\"name\":\"Dinner\",\"amount\":250,\"categoryId\":" + spending
+                + ",\"accountId\":" + bank + ",\"referenceNo\":\"635712345678\",\"merchant\":\"Swiggy\"}";
+        assertEquals(201, call("POST", "/transactions", token, entry).status());
+        assertEquals(400, call("POST", "/transactions", token, entry).status());
+        JsonNode again = call("POST", "/messages/parse", token, pasted).body();
+        assertTrue(again.get("alreadySaved").asBoolean());
+        assertEquals(spending, again.get("categoryId").asLong()); // the shop's category is remembered
+        assertEquals(400, call("POST", "/messages/parse", token, "{\"text\":\"OTP 1234 for Rs 250\"}").status());
+        assertTrue(call("POST", "/messages/parse", user(), pasted).body().get("accountId").isNull());
+    }
+
+    @Test
+    void aStatementShowsWhatIsNewAndAddsOnlyWhatIsPicked() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Statement things");
+        long cash = cash(token);
+        LocalDate day = LocalDate.now(clock).minusDays(10);
+        expense(token, spending, "100", day.toString()); // the statement's first line, a day later
+        expense(token, spending, "60", day.toString()); // two the same: which is which is for the person to say
+        expense(token, spending, "60", day.toString());
+        expense(token, spending, "75", day.toString(), ",\"referenceNo\":\"UTR75000001\"");
+        String start = "{\"accountId\":" + cash + ",\"fileHash\":\"" + "a".repeat(64) + "\",\"columns\":\"0,1,2\"}";
+        long id = call("POST", "/imports", token, start).body().get("id").asLong();
+        String rows = "{\"rows\":["
+                + "{\"line\":1,\"date\":\"" + day.plusDays(1) + "\",\"amount\":-100,\"description\":\"TEA\"},"
+                + "{\"line\":2,\"date\":\"" + day + "\",\"amount\":-60,\"description\":\"AUTO\"},"
+                + "{\"line\":3,\"date\":\"" + day.plusDays(8) + "\",\"amount\":-75,\"description\":\"LATE\",\"referenceNo\":\"UTR75000001\"},"
+                + "{\"line\":4,\"date\":\"" + day + "\",\"amount\":-500,\"description\":\"CHEMIST\",\"referenceNo\":\"UTR50000001\"},"
+                + "{\"line\":5,\"date\":\"" + day + "\",\"amount\":900,\"description\":\"REFUND\"}]}";
+        assertEquals(204, call("POST", "/imports/" + id + "/rows", token, rows).status());
+        assertEquals(204, call("POST", "/imports/" + id + "/rows", token, rows).status()); // sent again
+
+        JsonNode found = call("GET", "/imports/" + id, token, null).body();
+        assertEquals(5, found.size());
+        assertEquals("MATCHED", found.get(0).get("status").asString());
+        assertEquals("UNCLEAR", found.get(1).get("status").asString());
+        assertEquals("MATCHED", found.get(2).get("status").asString());
+        assertEquals("NEW", found.get(3).get("status").asString());
+        assertEquals("NEW", found.get(4).get("status").asString());
+        assertEquals("0,1,2", call("GET", "/accounts", token, null).body().get(0).get("importColumns").asString());
+
+        String other = user();
+        assertEquals(404, call("GET", "/imports/" + id, other, null).status());
+        assertEquals(404, call("POST", "/imports/" + id + "/rows", other, rows).status());
+        assertEquals(404, call("POST", "/imports", other, start).status());
+
+        String matched = "{\"rows\":[{\"id\":" + found.get(3).get("id").asLong() + ",\"categoryId\":" + spending + "},"
+                + "{\"id\":" + found.get(0).get("id").asLong() + ",\"categoryId\":" + spending + "}]}";
+        int before = entriesOf(token);
+        assertEquals(400, call("POST", "/imports/" + id + "/confirm", token, matched).status());
+        assertEquals(before, entriesOf(token)); // all or none
+
+        String picked = "{\"rows\":[{\"id\":" + found.get(3).get("id").asLong() + ",\"categoryId\":" + spending + "}]}";
+        assertEquals(1, call("POST", "/imports/" + id + "/confirm", token, picked).body().get("added").asInt());
+        assertEquals(before + 1, entriesOf(token));
+        assertEquals(400, call("POST", "/imports/" + id + "/confirm", token, picked).status());
+        assertEquals(400, call("POST", "/imports", token, start).status()); // the same file again
+        assertEquals(before + 1, entriesOf(token));
+    }
+
+    @Test
+    void aPaymentThatComesRoundEachMonthIsSuggestedUntilDismissed() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Fun");
+        LocalDate today = LocalDate.now(clock);
+        for (int daysAgo : new int[]{65, 35, 5}) {
+            expense(token, spending, "199", today.minusDays(daysAgo).toString(), ",\"name\":\"Spotify\"");
+        }
+        expense(token, spending, "199", today.minusDays(6).toString()); // "Lunch", once
+
+        JsonNode found = call("GET", "/insights/subscriptions", token, null).body();
+        assertEquals(1, found.size(), found.toString());
+        assertEquals("Spotify", found.get(0).get("name").asString());
+        assertEquals(2388, found.get(0).get("yearly").asInt());
+        assertEquals(today.minusDays(5).plusMonths(1).toString(), found.get(0).get("next").asString());
+
+        assertEquals(204, call("POST", "/insights/subscriptions/dismiss", token, "{\"name\":\"spotify\"}").status());
+        assertEquals(0, call("GET", "/insights/subscriptions", token, null).body().size());
+    }
+
+    @Test
     void aCardBillIsWhatWasOwedAtTheStatementLessWhatWasPaidSince() throws Exception {
         String token = user();
         long spending = category(token, "EXPENSE", "Home");

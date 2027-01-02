@@ -3,6 +3,7 @@ package in.lakshayajain.moneymanager.service;
 import in.lakshayajain.moneymanager.dto.AccountDTO;
 import in.lakshayajain.moneymanager.dto.CashFlowDTO;
 import in.lakshayajain.moneymanager.dto.SafeToSpendDTO;
+import in.lakshayajain.moneymanager.dto.SubscriptionDTO;
 import in.lakshayajain.moneymanager.dto.TransactionDTO;
 import in.lakshayajain.moneymanager.entity.AccountType;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -37,6 +39,7 @@ public class InsightsService {
     private final AccountService accounts;
     private final TransactionService transactions;
     private final RecurringRepository recurring;
+    private final MerchantRules rules;
     private final Clock clock;
 
     /** The money you have: never a card, nor an account left out of safe to spend. */
@@ -109,6 +112,46 @@ public class InsightsService {
             rows.add(new CashFlowDTO.Day(date, balance));
         }
         return new CashFlowDTO(money.now(), rows);
+    }
+
+    /** Shops paid about the same, about a month apart, at least three times running, and still going. */
+    @Transactional(readOnly = true)
+    public List<SubscriptionDTO> subscriptions(ProfileEntity me) {
+        LocalDate today = LocalDate.now(clock);
+        // one already tracked, by name or because an instruction wrote the entry, is not suggested
+        Set<String> skip = rules.notSubscriptions(me.getId());
+        recurring.findMine(me.getId()).forEach(r -> skip.add(MerchantRules.key(r.getName())));
+        Map<String, List<TransactionDTO>> shops = transactions.search(EnumSet.of(TransactionType.EXPENSE),
+                        new DateRange(today.minusMonths(6).atStartOfDay(), DateRange.day(today).end()), "")
+                .stream().filter(t -> t.dueDate() == null)
+                .collect(Collectors.groupingBy(t -> MerchantRules.key(t.name())));
+        List<SubscriptionDTO> found = new ArrayList<>();
+        shops.forEach((shop, list) -> {
+            list.sort(Comparator.comparing(TransactionDTO::date)); // oldest first
+            TransactionDTO last = list.getLast();
+            LocalDate lastDay = last.date().toLocalDate();
+            if (!skip.contains(shop) && run(list) >= 3 && !lastDay.isBefore(today.minusDays(33))) {
+                found.add(new SubscriptionDTO(last.name(), last.amount(), last.amount().multiply(BigDecimal.valueOf(12)),
+                        lastDay.plusMonths(1), last.categoryId(), last.accountId()));
+            }
+        });
+        found.sort(Comparator.comparing(SubscriptionDTO::next));
+        return found;
+    }
+
+    // how many of the latest payments follow one another a month apart, within a tenth of each other
+    private static int run(List<TransactionDTO> list) {
+        int run = 1;
+        for (int i = list.size() - 1; i > 0; i--, run++) {
+            TransactionDTO before = list.get(i - 1);
+            TransactionDTO after = list.get(i);
+            long gap = ChronoUnit.DAYS.between(before.date().toLocalDate(), after.date().toLocalDate());
+            if (gap < 27 || gap > 33 || before.amount().subtract(after.amount()).abs()
+                    .compareTo(after.amount().movePointLeft(1)) > 0) {
+                break;
+            }
+        }
+        return run;
     }
 
     private Money money(ProfileEntity me, LocalDate today) {

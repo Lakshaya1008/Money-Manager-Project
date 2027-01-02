@@ -275,6 +275,6 @@ public class AccountService {
                 .openingBalance(a.getOpeningBalance()).balance(a.getOpeningBalance().add(sum))
                 .creditLimit(a.getCreditLimit()).isDefault(a.isDefault()).archived(a.isArchived())
                 .inSafeToSpend(a.isInSafeToSpend()).statementDay(a.getStatementDay()).dueDay(a.getDueDay())
-                .minimumDue(a.getMinimumDue()).bill(bill).paymentMethods(methods).requestKey(a.getRequestKey()).build();
+                .minimumDue(a.getMinimumDue()).bill(bill).importColumns(a.getImportColumns()).paymentMethods(methods).requestKey(a.getRequestKey()).build();
     }
 }
