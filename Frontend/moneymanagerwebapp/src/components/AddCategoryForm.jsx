@@ -64,7 +64,7 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
                         }`}>
                             {type === "INCOME" ? "Income" : "Expense"}
                         </span>
-                        <p className="text-xs text-gray-400">Cannot be changed after creation</p>
+                        <p className="text-sm text-gray-600">Cannot be changed after creation</p>
                     </div>
                 </div>
             ) : (
@@ -82,7 +82,7 @@ const AddCategoryForm = ({onAddCategory, initialCategoryData, isEditing = false}
                         <option value="INCOME">Income</option>
                         <option value="EXPENSE">Expense</option>
                     </select>
-                    <p className="text-xs text-gray-500 mt-1">
+                    <p className="text-sm text-gray-600 mt-1">
                         Category type cannot be changed after creation
                     </p>
                 </div>

@@ -103,9 +103,10 @@ public class NotificationService {
     private void queue(String kind, LocalDate date) {
         int added = jdbc.update("""
                 INSERT INTO email_jobs (profile_id, kind, report_date, next_attempt_at)
-                SELECT id, ?, ?, ? FROM profile WHERE is_active AND emails_enabled
+                SELECT id, ?, ?, ? FROM profile WHERE is_active
+                  AND CASE WHEN ? THEN emails_enabled ELSE reports_enabled END
                 ON CONFLICT (profile_id, kind, report_date) DO NOTHING""",
-                kind, Date.valueOf(date), LocalDateTime.now(clock));
+                kind, Date.valueOf(date), LocalDateTime.now(clock), kind.equals(REMINDER));
         log.info("Queued {} {} emails for {}", added, kind, date);
     }
 
@@ -141,7 +142,7 @@ public class NotificationService {
         for (Job job : jobs) {
             ProfileEntity profile = profiles.get(job.profileId());
             boolean staleReminder = job.kind().equals(REMINDER) && job.date().isBefore(LocalDate.now(clock));
-            if (profile == null || !profile.isEmailsEnabled() || staleReminder) {
+            if (profile == null || !wants(profile, job.kind()) || staleReminder) {
                 finish(job, "SKIPPED");
                 continue;
             }
@@ -168,6 +169,10 @@ public class NotificationService {
                 retryLater(job, e);
             }
         }
+    }
+
+    private static boolean wants(ProfileEntity profile, String kind) {
+        return kind.equals(REMINDER) ? profile.isRemindersEnabled() : profile.isReportsEnabled();
     }
 
     private Entries load(List<Long> profileIds, LocalDate date) {

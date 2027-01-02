@@ -34,7 +34,7 @@ const Modal = ({ isOpen, onClose, children, title }) => {
                 aria-modal="true"
                 aria-labelledby={titleId}
                 tabIndex={-1}
-                className="relative p-4 w-full max-w-2xl max-h-[90vh] overflow-y-auto outline-none">
+                className="relative p-4 w-full max-w-2xl max-h-[90svh] overflow-y-auto outline-none">
                 {/* Modal header */}
                 <div className="pop relative bg-white rounded-xl shadow-2xl border border-[#C9D8E6]">
                     {/* Modal content */}

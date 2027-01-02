@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import PropTypes from "prop-types";
-import {sessionEnded} from "../util/session.js";
+import {forgetSessionRanOut, noteSessionRanOut, sessionEnded} from "../util/session.js";
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AppContext = createContext(null);
@@ -12,8 +12,10 @@ export const AppContextProvider = ({ children }) => {
         if (saved && sessionEnded(saved)) {
             localStorage.removeItem("token");
             localStorage.removeItem("user");
+            noteSessionRanOut();
             return null;
         }
+        if (saved) forgetSessionRanOut(); // signed in, perhaps from another tab
         return saved || null;
     });
 
@@ -41,6 +43,7 @@ export const AppContextProvider = ({ children }) => {
     // in its useEffect dependency array — new references on every render caused
     // the effect to re-fire, triggering redundant GET /profile API calls.
     const login = useCallback((userData, jwtToken) => {
+        forgetSessionRanOut();
         setUser(userData);
         setToken(jwtToken);
         localStorage.setItem("user", JSON.stringify(userData));
@@ -62,14 +65,20 @@ export const AppContextProvider = ({ children }) => {
         localStorage.removeItem("token");
     }, []);
 
-    // The server refused the sign-in on a page that stays put (see axiosConfig).
-    useEffect(() => {
-        window.addEventListener("session-ended", clearUser);
-        return () => window.removeEventListener("session-ended", clearUser);
+    // Signing out because the sign-in ran out, which the sign-in page then says.
+    const expireSession = useCallback(() => {
+        clearUser();
+        noteSessionRanOut();
     }, [clearUser]);
 
+    // The server refused the sign-in on a page that stays put (see axiosConfig).
+    useEffect(() => {
+        window.addEventListener("session-ended", expireSession);
+        return () => window.removeEventListener("session-ended", expireSession);
+    }, [expireSession]);
+
     return (
-        <AppContext.Provider value={{ user, token, login, updateUser, clearUser }}>
+        <AppContext.Provider value={{ user, token, login, updateUser, clearUser, expireSession }}>
             {children}
         </AppContext.Provider>
     );

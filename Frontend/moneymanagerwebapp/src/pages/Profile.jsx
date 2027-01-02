@@ -14,6 +14,7 @@ import { accountNumber } from "../util/passbook.js";
 import ProfilePhotoSelector from "../components/ProfilePhotoSelector.jsx";
 import uploadProfileImage from "../util/uploadProfileImage.js";
 import { formatDate } from "../util/util.js";
+import { EMAIL_CHOICES } from "../util/emailChoices.js";
 
 const Profile = () => {
     useUser();
@@ -21,13 +22,12 @@ const Profile = () => {
     const navigate = useNavigate();
 
     const [emailsSaving, setEmailsSaving] = useState(false);
-    const handleToggleEmails = async (e) => {
-        const emailsEnabled = e.target.checked;
+    const handleToggleEmail = async (field, on) => {
         setEmailsSaving(true);
         try {
-            const response = await axiosConfig.put(API_ENDPOINTS.UPDATE_PROFILE, {emailsEnabled});
+            const response = await axiosConfig.put(API_ENDPOINTS.UPDATE_PROFILE, {[field]: on});
             updateUser({ ...user, ...response.data });
-            toast.success(emailsEnabled ? "Emails turned on" : "Emails turned off");
+            toast.success(on ? "Emails turned on" : "Emails turned off");
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to save");
         } finally {
@@ -183,12 +183,15 @@ const Profile = () => {
                                 <button onClick={run} className="press border border-purple-600 text-purple-700 rounded px-4 py-2 text-sm font-semibold cursor-pointer">{action}</button>
                             </div>
                         ))}
-                        <label className="flex items-center justify-between gap-3 px-4 py-4 cursor-pointer">
-                            <span><span className="block font-semibold">Daily reminder and report emails</span>
-                                <span className="block text-sm text-gray-600">Not getting them? Turn this off and on again.</span></span>
-                            <input type="checkbox" className="w-5 h-5 accent-[#1D4E89] shrink-0" checked={user?.emailsEnabled !== false}
-                                   onChange={handleToggleEmails} disabled={emailsSaving} />
-                        </label>
+                        {EMAIL_CHOICES.map(([field, title, note]) => (
+                            <label key={field} className="flex items-center justify-between gap-3 px-4 py-4 border-b last:border-b-0 border-[#C9D8E6] cursor-pointer">
+                                <span><span className="block font-semibold">{title}</span>
+                                    <span className="block text-sm text-gray-600">{note}</span></span>
+                                <input type="checkbox" className="w-5 h-5 accent-[#1D4E89] shrink-0" checked={user?.[field] === true}
+                                       onChange={(e) => handleToggleEmail(field, e.target.checked)} disabled={emailsSaving} />
+                            </label>
+                        ))}
+                        <p className="px-4 py-3 text-sm text-gray-600">Not getting an email you turned on? Turn it off and on again.</p>
                     </section>
                 </div>
             </div>

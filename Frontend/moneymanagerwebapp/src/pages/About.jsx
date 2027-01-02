@@ -1,6 +1,7 @@
 import Dashboard from "../components/Dashboard.jsx";
 import PageTurn from "../components/PageTurn.jsx";
 import {useUser} from "../hooks/useUser.jsx";
+import {Link} from "react-router";
 
 // The issuer's rubber stamp: the maker's name set around the rupee.
 const IssuerStamp = () => (
@@ -29,6 +30,11 @@ const About = () => {
                         <p className="max-w-sm">Money Manager records what you earn and spend, and keeps the balance like a bank passbook.</p>
                         <a href="https://github.com/Lakshaya1008" target="_blank" rel="noopener noreferrer"
                            className="dot inline-block py-3 text-lg underline text-purple-700">GitHub: Lakshaya1008</a>
+                        <p className="flex gap-6">
+                            <Link to="/privacy" className="py-2 underline text-purple-700">Privacy</Link>
+                            <Link to="/terms" className="py-2 underline text-purple-700">Terms</Link>
+                            <Link to="/contact" className="py-2 underline text-purple-700">Contact</Link>
+                        </p>
                     </div>
                     <PageTurn page="/about" />
                 </section>

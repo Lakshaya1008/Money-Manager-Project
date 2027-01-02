@@ -2,11 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <!-- FIXED: was <link rel="icon" type="image/svg+xml" /> with no href — blank tab icon -->
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'><circle cx='24' cy='24' r='22' fill='white' stroke='%231D4E89' stroke-width='3'/><text x='24' y='34' text-anchor='middle' font-size='28' font-weight='800' fill='%231D4E89'>₹</text></svg>" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <meta name="theme-color" content="#123258" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Money Manager — track your income and expenses, visualise trends, and download reports." />
   <title>Money Manager</title>
+  <!-- What a shared link shows. Sharing sites do not run the app, so these have to be here. -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Money Manager" />
+  <meta property="og:title" content="Money Manager" />
+  <meta property="og:description" content="Your money, written down like a bank passbook." />
+  <meta property="og:image" content="https://money.lakshayajain.dev/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="A passbook page listing Salary, an electricity bill and Swiggy with a running balance" />
+  <meta name="twitter:card" content="summary_large_image" />
 </head>
 <body>
 <div id="root"></div>

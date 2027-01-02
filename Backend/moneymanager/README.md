@@ -273,7 +273,7 @@ When `TURNSTILE_SECRET_KEY` is set, `/register`, `/forgot-password` and `/resend
 |:------:|----------|-------------|
 | **Profile** |||
 | `GET` | `/profile` | Get the current user |
-| `PUT` | `/profile` | Update name, photo or `emailsEnabled` |
+| `PUT` | `/profile` | Update name, photo, `remindersEnabled` or `reportsEnabled` |
 | `PUT` | `/profile/update-name` | Change name |
 | `PUT` | `/profile/change-password` | Change password; returns a new token |
 | **Categories** |||

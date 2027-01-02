@@ -1,5 +1,6 @@
 import {Link, useLocation} from "react-router";
 import Logo from "./Logo.jsx";
+import {pagePath} from "../util/pagePath.js";
 
 const POINTS = [
     "Type 250 swiggy and it is written in, with the balance",
@@ -14,15 +15,18 @@ const TITLES = {
     "/reset-password": "Reset password",
     "/activate": "Activate your account",
     "/unsubscribe": "Reminder and report emails",
+    "/privacy": "Privacy",
+    "/terms": "Terms",
+    "/contact": "Contact",
 };
 
 // Sign-in and account pages: the passbook cover on one side, the form on the other.
 const AuthCover = ({children}) => {
-    const {pathname} = useLocation();
+    const pathname = pagePath(useLocation().pathname);
     const [to, label] = pathname === "/login" ? ["/signup", "Get started"] : ["/login", "Sign in"];
 
     return (
-        <div className="min-h-screen w-full grid grid-rows-[auto_1fr] lg:grid-rows-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <div className="min-h-svh w-full grid grid-rows-[auto_1fr] lg:grid-rows-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
             <aside className="bg-purple-900 text-white px-5 py-3 lg:p-12 lg:flex lg:flex-col lg:justify-between gap-8">
                 <Link to="/home" className="flex items-center gap-3 font-semibold text-lg">
                     <Logo className="h-10 w-10" /> Money Manager
@@ -43,10 +47,15 @@ const AuthCover = ({children}) => {
                 </nav>
                 <main className="flex-grow flex items-start sm:items-center justify-center py-4">
                     <div className="panel w-full max-w-md">
-                        <h1 className="panel-head">{TITLES[pathname]}</h1>
+                        <h1 className="panel-head">{TITLES[pathname] ?? "Page not found"}</h1>
                         <div className="p-6 sm:p-8">{children}</div>
                     </div>
                 </main>
+                <footer className="flex justify-center gap-6 text-sm">
+                    <Link to="/privacy" className="text-purple-700 underline py-2">Privacy</Link>
+                    <Link to="/terms" className="text-purple-700 underline py-2">Terms</Link>
+                    <Link to="/contact" className="text-purple-700 underline py-2">Contact</Link>
+                </footer>
             </div>
         </div>
     );

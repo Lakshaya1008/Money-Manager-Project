@@ -21,6 +21,8 @@ const fullReport = ({ startDate, endDate, keyword }) => ({
     ...(keyword && { keyword }),
 });
 
+const financialYear = (start) => [new Date(start, 3, 1), new Date(start + 1, 2, 31)];
+
 const Filter = () => {
     useUser();
     const [type, setType] = useState("income");
@@ -97,6 +99,9 @@ const Filter = () => {
         ["This month", (y, m) => [new Date(y, m, 1), new Date(y, m + 1, 0)]],
         ["Last month", (y, m) => [new Date(y, m - 1, 1), new Date(y, m, 0)]],
         ["This year", (y) => [new Date(y, 0, 1), new Date(y, 11, 31)]],
+        // April to March
+        ["This financial year", (y, m) => financialYear(m < 3 ? y - 1 : y)],
+        ["Last financial year", (y, m) => financialYear(m < 3 ? y - 2 : y - 1)],
     ];
     // Reads today's date on each click, so a tab left open overnight still fills the right period.
     const setRange = (range) => {

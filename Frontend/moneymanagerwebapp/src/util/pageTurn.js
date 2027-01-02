@@ -89,7 +89,7 @@ export function turnTo(page, path) {
         hidden = [...page.querySelectorAll(".fixed")].filter((el) => getComputedStyle(el).position === "fixed");
         hidden.forEach((el) => { el.style.visibility = "hidden"; });
         page.append(shade);
-        gsap.set(page, {position: "relative", zIndex: 36, minHeight: "100vh", backgroundColor: "#FBFBF7", boxShadow: SHADOW,
+        gsap.set(page, {position: "relative", zIndex: 36, minHeight: "100dvh", backgroundColor: "#FBFBF7", boxShadow: SHADOW,
             transformPerspective: DEPTH, transformOrigin: `left ${window.innerHeight / 2}px`, willChange: "transform"});
         turn.fromTo(page, {rotationY: -100}, {rotationY: 0, duration: .8, ease: "power2.inOut"})
             .fromTo(shade, {opacity: .3}, {opacity: 0, duration: .8, ease: "power2.inOut"}, 0)
