@@ -34,7 +34,8 @@ const Filter = () => {
     const [transactions, setTransactions] = useState([]);
     const [book, setBook] = useState(null); // {incomes, expenses}, read for "All entries"
     const hidden = useSyncExternalStore(watchHidden, hiddenKeys); // entries deleted or about to be
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true); // the page starts by reading
+    const [failed, setFailed] = useState(null); // the search that could not be read
     const [saved, setSaved] = useState({}); // which download button -> what it says
     const [mail, setMail] = useState({}); // report kind -> what its email button says
     const sending = Object.values(mail).includes("Sending…");
@@ -48,6 +49,7 @@ const Filter = () => {
             return;
         }
         setLoading(true);
+        setFailed(null);
         try {
             const [incomes, expenses] = await Promise.all([readEntries("income"), readEntries("expense")]);
             setBook({incomes, expenses});
@@ -55,6 +57,7 @@ const Filter = () => {
             setHasMore(false);
             setApplied(filters);
         } catch (error) {
+            setFailed(filters);
             toast.error(error.response?.data?.message || "Failed to fetch transactions");
         } finally {
             setLoading(false);
@@ -64,12 +67,14 @@ const Filter = () => {
     // Page 0 starts a new search; later pages repeat the search that is on screen.
     const loadPage = async (filters, page) => {
         setLoading(true);
+        setFailed(null);
         try {
             const response = await axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, {...filters, page, size: PAGE_SIZE});
             setTransactions((current) => page === 0 ? response.data : [...current, ...response.data]);
             setHasMore(response.data.length === PAGE_SIZE);
             setApplied(filters);
         } catch (error) {
+            setFailed(filters);
             toast.error(error.response?.data?.message || "Failed to fetch transactions");
         } finally {
             setLoading(false);
@@ -247,7 +252,12 @@ const Filter = () => {
                                 </span>
                             )}
                         </div>
-                        {!loading && entries.length === 0 && <p className="p-4 text-gray-600">Nothing matches these filters</p>}
+                        {!loading && !failed && entries.length === 0 && <p className="p-4 text-gray-600">Nothing matches these filters</p>}
+                        {!loading && failed && entries.length === 0 && (
+                            <p className="p-4">Could not fetch the entries.{" "}
+                                <button type="button" className="underline text-purple-700 cursor-pointer py-1"
+                                        onClick={() => (failed.type === "all" ? loadAll(failed) : loadPage(failed, 0))}>Try again</button></p>
+                        )}
                         {showAll && entries.length > 0 && <Book rows={entries} className="border-0" />}
                         {!showAll && entries.length > 0 && (
                             <table className="w-full table-fixed">

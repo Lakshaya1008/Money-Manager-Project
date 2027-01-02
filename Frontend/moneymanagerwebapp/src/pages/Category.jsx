@@ -12,8 +12,8 @@ import DeleteAlert from "../components/DeleteAlert.jsx";
 
 const Category = () => {
     useUser();
-    const [loading, setLoading] = useState(false);
-    const [categoryData, setCategoryData] = useState([]);
+    const [categoryData, setCategoryData] = useState(null); // null until read, so that no list is shown as empty
+    const [failed, setFailed] = useState(false);
     const [adding, setAdding] = useState(null); // {type} of the category being added
     const [openEditCategoryModal, setOpenEditCategoryModal] = useState(false);
     const [openDeleteAlert, setOpenDeleteAlert] = useState({
@@ -23,25 +23,17 @@ const Category = () => {
     const [selectedCategory, setSelectedCategory] = useState(null);
 
     const fetchCategoryDetails = async () => {
-        if (loading) return;
-
-        setLoading(true);
-
+        setFailed(false);
         try {
-            const response = await axiosConfig.get(API_ENDPOINTS.GET_ALL_CATEGORIES);
-            if (response.status === 200) {
-                setCategoryData(response.data);
-            }
-        }catch(error) {
+            setCategoryData((await axiosConfig.get(API_ENDPOINTS.GET_ALL_CATEGORIES)).data);
+        } catch (error) {
+            setFailed(true);
             toast.error(error.response?.data?.message || "Failed to load categories");
-        } finally {
-            setLoading(false);
         }
-    }
+    };
 
     useEffect(() => {
         fetchCategoryDetails();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once when the page opens
     }, []);
 
     const handleAddCategory = async (category) => {
@@ -127,12 +119,16 @@ const Category = () => {
                 <h1 className="text-2xl font-semibold">Categories</h1>
                 <p className="text-sm text-gray-600 mb-4">The heads your entries are written under</p>
 
-                <CategoryList
+                {!categoryData && (failed
+                    ? <p>Could not open your categories.{" "}
+                        <button onClick={fetchCategoryDetails} className="underline text-purple-700 cursor-pointer py-1">Try again</button></p>
+                    : <p role="status" className="text-gray-600">Opening your categories…</p>)}
+                {categoryData && <CategoryList
                     categories={categoryData}
                     onAddCategory={(type) => setAdding({type})}
                     onEditCategory={handleEditCategory}
                     onDeleteCategory={handleDeleteCategory}
-                />
+                />}
 
                 <Modal isOpen={!!adding} onClose={() => setAdding(null)} title="Add category">
                     <AddCategoryForm onAddCategory={handleAddCategory} initialCategoryData={adding}/>
