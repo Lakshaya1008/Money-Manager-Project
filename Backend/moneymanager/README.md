@@ -46,7 +46,7 @@ This service handles accounts, categories, income and expense entries, search, E
 | Feature | Description |
 |---------|-------------|
 | 🔐 **Accounts** | JWT sign-in, activation by email, password reset, sign-out of other devices on password change |
-| 💵 **Income and expenses** | Add, edit and delete entries |
+| 💵 **Entries and accounts** | Income, expenses and transfers between your accounts, in one ledger; add, edit and delete |
 | 📁 **Categories** | Per-user `INCOME` and `EXPENSE` categories with icons; defaults are created on activation |
 | 🔍 **Search** | By date range and name, sorted by date, amount or name, in pages |
 | 📥 **Excel** | This month's income or expenses, a filtered list, or a full report with totals |
@@ -105,8 +105,8 @@ This service handles accounts, categories, income and expense entries, search, E
 ┌──────────────────────────────────────────────┐
 │ Filters: CORS, body size limit, JWT          │
 ├──────────────────────────────────────────────┤
-│ Controllers: profile, categories, incomes,   │
-│ expenses, dashboard, filter, excel, email,   │
+│ Controllers: profile, categories, accounts,  │
+│ transactions, filter, excel, email,          │
 │ health, Brevo webhook                        │
 ├──────────────────────────────────────────────┤
 │ Services: business rules, Excel, email,      │
@@ -117,8 +117,8 @@ This service handles accounts, categories, income and expense entries, search, E
                        ▼
 ┌──────────────────────────────────────────────┐
 │ PostgreSQL: profile, tbl_categories,         │
-│ tbl_incomes, tbl_expenses, email_jobs,       │
-│ shedlock, rate_limit                         │
+│ accounts, transactions, account_entries,     │
+│ email_jobs, shedlock, rate_limit             │
 └──────────────────────────────────────────────┘
 ```
 
@@ -221,7 +221,7 @@ The API runs at `http://localhost:8081/api/v1.0`. Without a Brevo key or SMTP se
 | `JPA_DDL_AUTO` | ❌ | `validate` | Hibernate schema mode — use `validate` in production |
 | **JWT** ||||
 | `JWT_SECRET` | ✅ | — | Signing secret (min 32 chars). Generate: `openssl rand -base64 32` |
-| `JWT_EXPIRATION_HOURS` | ❌ | `10` | Token validity in hours |
+| `JWT_EXPIRATION_MINUTES` | ❌ | `15` | Access token validity; the refresh cookie lasts 30 days |
 | **Email — Brevo HTTP API** ||||
 | `BREVO_API_KEY` | For email | — | Brevo API key (`xkeysib-...`) from your Brevo dashboard |
 | `BREVO_SENDER_EMAIL` | For email | — | Verified sender email in Brevo |
@@ -259,7 +259,9 @@ The API runs at `http://localhost:8081/api/v1.0`. Without a Brevo key or SMTP se
 | `POST` | `/register` | Register a new account |
 | `POST` | `/activate` | Activate with `{token, password}` from the email link |
 | `POST` | `/resend-activation` | Send a new activation link |
-| `POST` | `/login` | Sign in and receive a JWT |
+| `POST` | `/login` | Sign in and receive a JWT and the refresh cookie |
+| `POST` | `/refresh` | New JWT and refresh cookie, from the cookie |
+| `POST` | `/logout` | End this browser's refresh cookie |
 | `POST` | `/forgot-password` | Send a password reset email |
 | `POST` | `/reset-password` | Reset the password with `{token, newPassword}` |
 | `POST` | `/unsubscribe` | Turn reminder and report emails off with `{token}` from an email |
@@ -273,7 +275,7 @@ When `TURNSTILE_SECRET_KEY` is set, `/register`, `/forgot-password` and `/resend
 |:------:|----------|-------------|
 | **Profile** |||
 | `GET` | `/profile` | Get the current user |
-| `PUT` | `/profile` | Update name, photo or `emailsEnabled` |
+| `PUT` | `/profile` | Update name, photo, `remindersEnabled` or `reportsEnabled` |
 | `PUT` | `/profile/update-name` | Change name |
 | `PUT` | `/profile/change-password` | Change password; returns a new token |
 | **Categories** |||
@@ -282,19 +284,25 @@ When `TURNSTILE_SECRET_KEY` is set, `/register`, `/forgot-password` and `/resend
 | `POST` | `/categories` | Create a category |
 | `PUT` | `/categories/{id}` | Update a category |
 | `DELETE` | `/categories/{id}` | Delete a category that has no entries |
-| **Income** |||
-| `GET` | `/incomes` | This month's incomes |
-| `POST` | `/incomes` | Add income |
-| `PUT` | `/incomes/{id}` | Edit income |
-| `DELETE` | `/incomes/{id}` | Delete income |
-| **Expenses** |||
-| `GET` | `/expenses` | This month's expenses |
-| `POST` | `/expenses` | Add expense |
-| `PUT` | `/expenses/{id}` | Edit expense |
-| `DELETE` | `/expenses/{id}` | Delete expense |
-| **Dashboard and search** |||
-| `GET` | `/dashboard` | Totals, recent entries and spending by category |
-| `POST` | `/filter` | Search one type; `page` from 0, `size` up to 500 (default 100) |
+| **Entries and accounts** |||
+| `GET` | `/accounts` | Your accounts, their balances, cards and UPI IDs |
+| `POST` | `/accounts` | Add a cash, bank, wallet or card account (30 at most) |
+| `PUT` | `/accounts/{id}` | Change name, last 4 digits, credit limit or today's balance |
+| `DELETE` | `/accounts/{id}` | Close an account with entries, or remove an unused one; not the default |
+| `POST` | `/accounts/{id}/default` | Use it for new entries |
+| `POST` | `/accounts/{id}/payment-methods` | Add a debit card (last 4 digits only) or UPI ID |
+| `DELETE` | `/payment-methods/{id}` | Remove one |
+| **Standing instructions** |||
+| `GET`, `POST` | `/recurring` | List, or add one (100 at most); entries are added monthly, just after midnight IST |
+| `PUT`, `DELETE` | `/recurring/{id}` | Change future entries, or delete (past entries stay) |
+| `POST` | `/recurring/{id}/pause`, `/resume` | Stop for now, or start again |
+| `POST` | `/recurring/{id}/confirm`, `/skip` | `dueDate` and, to record, `amount` of a bill that asks |
+| `GET` | `/insights/safe-to-spend` | What can be spent today; set `payday` (1 to 31) and `monthlySavingsTarget` with `PUT /profile` |
+| `GET` | `/insights/cash-flow?days=30` | Estimate for the next 7, 30 or 90 days; a card's bill needs `statementDay` and `dueDay` on the account |
+| `POST` | `/transactions` | Add `income`, `expense` or `transfer` (with `toAccountId`); a `requestKey` sent twice saves once |
+| `PUT` | `/transactions/{id}` | Change only what is sent |
+| `DELETE` | `/transactions/{id}` | Delete an entry |
+| `POST` | `/filter` | Search by `type` (or all) and `accountId`; `page` from 0, `size` up to 500 (default 100) |
 | **Excel** |||
 | `GET` | `/excel/download/income` | This month's income |
 | `GET` | `/excel/download/expense` | This month's expenses |
@@ -351,13 +359,14 @@ curl -X POST https://your-api.render.com/api/v1.0/login \
 </details>
 
 <details>
-<summary>💵 Add Income</summary>
+<summary>💵 Add an entry</summary>
 
 ```bash
-curl -X POST https://your-api.render.com/api/v1.0/incomes \
+curl -X POST https://your-api.render.com/api/v1.0/transactions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer YOUR_JWT_TOKEN" \
   -d '{
+    "type": "income",
     "name": "Monthly Salary",
     "amount": 5000.00,
     "categoryId": 1,
@@ -502,7 +511,7 @@ moneymanager/
 | 👤 Data isolation | Data is read and changed only for the signed-in user |
 | 📧 Account privacy | Sign-up, sign-in, forgot password and resend do not reveal whether an email is registered |
 | ⏱️ Attempt limits | Sign-in, password change, activation, the forms that send email and report emails |
-| 📦 Size limits | 64 KB request bodies; 10,000 incomes, 10,000 expenses and 200 categories per user |
+| 📦 Size limits | 64 KB request bodies; 10,000 entries of each type and 200 categories per user |
 
 ### Recommendations
 

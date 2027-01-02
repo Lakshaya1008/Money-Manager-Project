@@ -2,11 +2,12 @@ package in.lakshayajain.moneymanager.controller;
 
 import in.lakshayajain.moneymanager.security.RateLimiter;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
+import in.lakshayajain.moneymanager.entity.TransactionType;
+import in.lakshayajain.moneymanager.util.DateRange;
 import in.lakshayajain.moneymanager.service.*;
 import in.lakshayajain.moneymanager.util.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -26,8 +28,7 @@ import java.util.Map;
 public class EmailController {
 
     private final ExcelService excelService;
-    private final IncomeService incomeService;
-    private final ExpenseService expenseService;
+    private final TransactionService transactionService;
     private final EmailService emailService;
     private final ProfileService profileService;
     private final RateLimiter rateLimiter;
@@ -39,7 +40,7 @@ public class EmailController {
     public ResponseEntity<Map<String, Object>> emailIncomeExcel() throws IOException {
         ProfileEntity profile = senderWithinLimit();
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        excelService.writeIncomesToExcel(baos, incomeService.getCurrentMonthIncomesForCurrentUser());
+        excelService.writeIncomesToExcel(baos, transactionService.thisMonth(TransactionType.INCOME));
         emailService.sendEmailWithAttachment(EmailKind.REPORTS, profile.getEmail(),
                 "Your Income Excel Report",
                 attachmentNote(profile, "income"),
@@ -52,7 +53,7 @@ public class EmailController {
     public ResponseEntity<Map<String, Object>> emailExpenseExcel() throws IOException {
         ProfileEntity profile = senderWithinLimit();
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        excelService.writeExpensesToExcel(baos, expenseService.getCurrentMonthExpensesForCurrentUser());
+        excelService.writeExpensesToExcel(baos, transactionService.thisMonth(TransactionType.EXPENSE));
         emailService.sendEmailWithAttachment(EmailKind.REPORTS,
                 profile.getEmail(),
                 "Your Expense Excel Report",
@@ -69,12 +70,11 @@ public class EmailController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate,
             @RequestParam(required = false, defaultValue = "") String keyword) throws IOException {
         // Read first, so that dates given the wrong way round do not use up the allowance.
-        Sort sort = Sort.by(Sort.Direction.DESC, "date");
-        var incomes = incomeService.filterIncomes(startDate, endDate, keyword, sort);
-        var expenses = expenseService.filterExpenses(startDate, endDate, keyword, sort);
+        var entries = transactionService.search(EnumSet.allOf(TransactionType.class),
+                DateRange.of(startDate, endDate), keyword);
         ProfileEntity profile = senderWithinLimit();
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        excelService.writeFullReportToExcel(baos, incomes, expenses);
+        excelService.writeFullReportToExcel(baos, entries);
         emailService.sendEmailWithAttachment(EmailKind.REPORTS,
                 profile.getEmail(),
                 "Your Full Excel Report",

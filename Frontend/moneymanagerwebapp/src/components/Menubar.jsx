@@ -1,11 +1,13 @@
 import {useContext, useEffect, useState} from "react";
 import {NavLink, useNavigate} from "react-router";
-import {BookOpen, FileSpreadsheet, LogOut, Menu, Stamp, Tags, User} from "lucide-react";
+import {BookOpen, FileSpreadsheet, LogOut, Menu, Repeat, Stamp, Tags, User, Wallet} from "lucide-react";
 import Logo from "./Logo.jsx";
 import {AppContext} from "../context/AppContext.jsx";
 
 // In passbook order: the account page first, the issuer's page last.
-const LINKS = [["/profile", "Profile", User], ["/dashboard", "Passbook", BookOpen], ["/category", "Categories", Tags],
+const LINKS = [["/profile", "Profile", User], ["/dashboard", "Passbook", BookOpen], ["/accounts", "Accounts", Wallet],
+    ["/recurring", "Standing instructions", Repeat],
+    ["/category", "Categories", Tags],
     ["/filter", "Statements", FileSpreadsheet], ["/about", "About", Stamp]];
 
 // A top bar with a menu button on small screens, a sidebar on wide ones.

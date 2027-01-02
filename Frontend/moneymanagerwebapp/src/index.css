@@ -61,6 +61,8 @@ body {
   background: radial-gradient(circle at 12px 18px, #ECEEEA 5px, #7D8FA6 5.5px, transparent 6.5px) 0 0 / 24px 44px;
 }
 .book-read { --del-col: 0px; }
+.stamp { display: inline-block; margin-right: 6px; padding: 0 4px; border: 1.5px solid #8A1C1C; border-radius: 3px; color: #8A1C1C;
+  font-family: 'Public Sans', sans-serif; font-size: 10px; font-weight: 700; line-height: 14px; transform: rotate(-4deg); }
 .row {
   display: grid; grid-template-areas: "what what amt del" "date head bal del";
   grid-template-columns: auto minmax(0, 1fr) auto var(--del-col, 44px); column-gap: 8px; align-items: center;
