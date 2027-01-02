@@ -15,7 +15,8 @@ import java.util.UUID;
 
 /**
  * One account, as a reply and as a request. A request leaves out what it does not change; an empty
- * last4 or a credit limit of 0 clears it. {@code balance} is today's, negative for money owed on a card.
+ * last4 or a credit limit of 0 clears it. {@code balance} is today's, negative for money owed on a card or to a
+ * person.
  */
 @Builder
 public record AccountDTO(
@@ -42,6 +43,9 @@ public record AccountDTO(
         @DecimalMin(value = "0", message = "Minimum due cannot be negative")
         @Digits(integer = 12, fraction = 2, message = "Minimum due can have up to 12 digits and 2 decimal places")
         BigDecimal minimumDue,
+        // people only: when it is to be paid back; empty takes it off
+        @Pattern(regexp = "20[0-9]{2}-[0-9]{2}-[0-9]{2}|", message = "Enter a date as 2027-01-31")
+        String dueDate,
         CardBillDTO bill, // worked out by the server
         String importColumns, // set when a statement is imported
         List<PaymentMethodDTO> paymentMethods,

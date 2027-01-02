@@ -4,7 +4,6 @@ import in.lakshayajain.moneymanager.util.EmailLayout;
 import in.lakshayajain.moneymanager.config.TimeConfig;
 import in.lakshayajain.moneymanager.dto.AccountDTO;
 import in.lakshayajain.moneymanager.dto.TransactionDTO;
-import in.lakshayajain.moneymanager.entity.AccountType;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
 import in.lakshayajain.moneymanager.entity.TransactionType;
 import in.lakshayajain.moneymanager.repository.ProfileRepository;
@@ -252,7 +251,7 @@ public class NotificationService {
         StringBuilder content = new StringBuilder();
         table(content, "Due soon", bills.stream().map(b -> new Row(b.name(),
                 b.category() + ", due " + b.due().format(day) + (b.asks() ? ", amount may differ" : ""), b.amount())).toList());
-        String page = bills.stream().allMatch(b -> b.cardId() != null) ? "/accounts" : "/recurring";
+        String page = bills.stream().allMatch(b -> b.accountId() != null) ? "/accounts" : "/recurring";
         content.append(EmailLayout.button("Open Money Manager", frontendUrl + page));
         emailService.sendEmail(EmailKind.REMINDERS, profile.getEmail(), "Bills coming up",
                 EmailLayout.page(frontendUrl, profile.getFullName(), "Coming up", content.toString(), footer(profile)));
@@ -276,9 +275,9 @@ public class NotificationService {
         DateRange monthToDate = new DateRange(date.withDayOfMonth(1).atStartOfDay(), DateRange.day(date).end());
         BigDecimal spentThisMonth = total(ofType(transactionService.byProfiles(List.of(profile.getId()), monthToDate)
                 .getOrDefault(profile.getId(), List.of()), TransactionType.EXPENSE));
-        // what is owned: a card's balance is money owed, not money you have
+        // the money you have: neither a card's balance nor what is owed between you and a person
         BigDecimal balance = accountService.list(profile.getId()).stream()
-                .filter(a -> a.type() != AccountType.CARD)
+                .filter(a -> a.type().spendable())
                 .map(AccountDTO::balance).reduce(BigDecimal.ZERO, BigDecimal::add);
         content.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:0 0 8px\">");
         // Named, because the report for the last day of a month arrives in the next one.

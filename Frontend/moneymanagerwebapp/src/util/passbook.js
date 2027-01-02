@@ -163,8 +163,11 @@ export const effect = (t, shown) =>
     (shown.has(t.accountId) ? (t.type === "income" ? t.amount : -t.amount) : 0)
     + (t.type === "transfer" && shown.has(t.toAccountId) ? t.amount : 0);
 
-// The accounts a page adds up: the one picked, or everything except cards.
-const shownOn = (accounts, tab) => accounts.filter((a) => (tab ? a.id === tab : a.type !== "CARD"));
+// Money you can spend: not a card, and not what is owed between you and a person.
+export const spendable = (a) => a.type === "CASH" || a.type === "BANK" || a.type === "WALLET";
+
+// The accounts a page adds up: the one picked, or the money you can spend.
+const shownOn = (accounts, tab) => accounts.filter((a) => (tab ? a.id === tab : spendable(a)));
 
 const openingPaise = (accounts) => accounts.reduce((sum, a) => sum + Math.round(a.openingBalance * 100), 0);
 

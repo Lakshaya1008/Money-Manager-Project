@@ -59,6 +59,7 @@ Money Manager is a personal income and expense tracker. You sign up, activate th
 - Guesses whether it is income or spending, and the category; you can change both before saving
 - Running balance on every entry, all-time balance and month-by-month totals
 - Accounts for cash, banks, wallets and credit cards, with transfers between them, debit cards and UPI, and a tab per account
+- Money lent and borrowed: a running figure for each person, a date to pay back by, and one button to settle up
 - A fuller entry slip that writes the amount in words
 - Standing instructions for rent, salary and bills, added each month and stamped in the passbook, with a reminder email before bills are due
 - Edit entries, delete with a 5-second undo, undo a save

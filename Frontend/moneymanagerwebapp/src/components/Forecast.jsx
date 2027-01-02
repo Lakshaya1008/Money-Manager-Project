@@ -44,7 +44,7 @@ const Forecast = ({changed}) => {
                 <>
                     <p className="px-4 py-2 text-sm">
                         Lowest: <b className={lowest.balance < 0 ? "text-[#8A1C1C]" : ""}>₹{formatMoney(lowest.balance)}</b> on {formatDate(lowest.date)}.
-                        <span className="block text-gray-600">From today’s ₹{formatMoney(result.today)}, your standing instructions and card bills.
+                        <span className="block text-gray-600">From today’s ₹{formatMoney(result.today)}, your standing instructions, card bills and money to pay back.
                             Everyday spending is not guessed.</span>
                     </p>
                     <div className="p-2">

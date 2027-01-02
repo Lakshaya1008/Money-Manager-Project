@@ -5,7 +5,6 @@ import in.lakshayajain.moneymanager.dto.CashFlowDTO;
 import in.lakshayajain.moneymanager.dto.SafeToSpendDTO;
 import in.lakshayajain.moneymanager.dto.SubscriptionDTO;
 import in.lakshayajain.moneymanager.dto.TransactionDTO;
-import in.lakshayajain.moneymanager.entity.AccountType;
 import in.lakshayajain.moneymanager.entity.ProfileEntity;
 import in.lakshayajain.moneymanager.entity.RecurringEntity;
 import in.lakshayajain.moneymanager.entity.TransactionType;
@@ -42,11 +41,11 @@ public class InsightsService {
     private final MerchantRules rules;
     private final Clock clock;
 
-    /** The money you have: never a card, nor an account left out of safe to spend. */
+    /** The money you have: never a card or a person, nor an account left out of safe to spend. */
     private record Money(List<AccountDTO> accounts, Set<Long> counted, Set<Long> leftOut, BigDecimal now) {
     }
 
-    /** Something that will move that money: a standing instruction's date, or a card bill. */
+    /** Something that will move that money: a standing instruction's date, a card bill, or money to pay back. */
     private record Due(String name, BigDecimal amount, LocalDate date, boolean in) {
     }
 
@@ -157,9 +156,9 @@ public class InsightsService {
 
     private Money money(ProfileEntity me, LocalDate today) {
         List<AccountDTO> mine = accounts.list(me.getId());
-        Set<Long> counted = mine.stream().filter(a -> a.type() != AccountType.CARD && a.inSafeToSpend())
+        Set<Long> counted = mine.stream().filter(a -> a.type().spendable() && a.inSafeToSpend())
                 .map(AccountDTO::id).collect(Collectors.toSet());
-        Set<Long> leftOut = mine.stream().filter(a -> a.type() != AccountType.CARD && !a.inSafeToSpend())
+        Set<Long> leftOut = mine.stream().filter(a -> a.type().spendable() && !a.inSafeToSpend())
                 .map(AccountDTO::id).collect(Collectors.toSet());
         // balances take in entries dated ahead too, and that money has not moved yet
         DateRange ahead = DateRange.of(today.plusDays(1).atStartOfDay(), null);
@@ -185,6 +184,13 @@ public class InsightsService {
         for (AccountDTO a : money.accounts()) {
             if (a.bill() != null && !a.archived() && a.bill().unpaid().signum() > 0 && !a.bill().dueDate().isAfter(last)) {
                 dues.add(new Due(a.name() + " bill", a.bill().unpaid(), a.bill().dueDate(), false));
+            }
+            // what you owe a person counts once it has a date to be paid back by
+            if (a.dueDate() != null && !a.archived() && a.balance().signum() < 0) {
+                LocalDate date = LocalDate.parse(a.dueDate());
+                if (!date.isAfter(last)) {
+                    dues.add(new Due("Pay back " + a.name(), a.balance().negate(), date, false));
+                }
             }
         }
         dues.sort(Comparator.comparing(Due::date));

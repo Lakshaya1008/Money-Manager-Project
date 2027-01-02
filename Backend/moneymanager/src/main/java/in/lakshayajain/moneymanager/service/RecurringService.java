@@ -65,7 +65,7 @@ public class RecurringService {
     }
 
     /** A bill to be mailed about. */
-    public record Bill(Long instructionId, Long cardId, Long profileId, String name, String category,
+    public record Bill(Long instructionId, Long accountId, Long profileId, String name, String category,
                        BigDecimal amount, boolean asks, LocalDate due) {
     }
 
@@ -83,15 +83,15 @@ public class RecurringService {
                         r.getAmount(), r.isAskAmount(), due));
             }
         }
-        bills.addAll(accounts.cardBillsComingUp(profileId, days));
+        bills.addAll(accounts.billsComingUp(profileId, days));
         return bills;
     }
 
     @Transactional
     public void reminded(List<Bill> bills) {
         bills.forEach(bill -> {
-            if (bill.cardId() != null) {
-                accounts.reminded(bill.cardId(), bill.due());
+            if (bill.accountId() != null) {
+                accounts.reminded(bill.accountId(), bill.due());
             } else {
                 recurring.markReminded(bill.instructionId(), bill.due());
             }

@@ -6,7 +6,7 @@ import { Link } from "react-router";
 import axiosConfig from "../util/axiosConfig.jsx";
 import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
-import { broughtForward, passbookRows, statementRows, totalOf as sum } from "../util/passbook.js";
+import { broughtForward, passbookRows, statementRows, totalOf as sum, spendable} from "../util/passbook.js";
 import { readEntries } from "../util/passbookStore.js";
 import { hiddenKeys, watchHidden } from "../util/deletes.js";
 import Book, { Line } from "../components/Book.jsx";
@@ -169,9 +169,9 @@ const Filter = () => {
         if (applied.type !== "transfer") return [{label: "Total shown", [applied.type === "income" ? "moneyIn" : "spent"]: sum(entries)}];
         return applied.account ? moved : [{label: "Total moved", spent: sum(entries), moved: true}];
     }, [entries, showAll, applied]);
-    // cards are not in the all-accounts balance, so what is spent on them does not come off it
-    const cards = ends && !applied.account && entries.some((e) =>
-        book.accounts.some((a) => a.type === "CARD" && (a.id === e.accountId || a.id === e.toAccountId)));
+    // cards and people are not in the all-accounts balance, so what goes through them does not add up with it
+    const aside = ends && !applied.account && entries.some((e) =>
+        book.accounts.some((a) => !spendable(a) && (a.id === e.accountId || a.id === e.toAccountId)));
     const figures = useMemo(() => [
         ...totals.map((t) => ({amount: t.moneyIn ?? t.spent, balance: 0})),
         ...(ends ? [{amount: 0, balance: ends.brought}, {amount: 0, balance: ends.carried}] : []),
@@ -290,8 +290,8 @@ const Filter = () => {
                                       )}
                                       {all && end(false)}
                                       {totals.map((t) => <Line key={t.label} {...t}/>)}
-                                      {cards && <p className="px-3 py-2 text-sm text-gray-600 border-t border-[#C9D8E6]">
-                                          The balance leaves cards out, so card spending and card payments do not add up with it.</p>}
+                                      {aside && <p className="px-3 py-2 text-sm text-gray-600 border-t border-[#C9D8E6]">
+                                          The balance leaves out cards and money lent or borrowed, so their entries do not add up with it.</p>}
                                   </>}/>
                         )}
                     </section>

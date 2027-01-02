@@ -38,15 +38,16 @@ Chips.propTypes = {
 };
 
 // One slip for adding and editing: money out, money in, or moved between accounts.
-const Slip = ({accounts, categories, entry, startType = "expense", startAccount, onSave}) => {
+// start: {amount, name, to} fills in a new slip, as when settling up with a person
+const Slip = ({accounts, categories, entry, startType = "expense", startAccount, start, onSave}) => {
     const fallback = accounts.find((a) => a.isDefault)?.id ?? accounts[0]?.id;
     const day = entry?.date.split("T")[0] ?? todayInputValue();
     const [type, setType] = useState(entry?.type ?? startType);
-    const [amount, setAmount] = useState(entry ? String(entry.amount) : "");
-    const [name, setName] = useState(entry?.name ?? "");
+    const [amount, setAmount] = useState(entry ? String(entry.amount) : start?.amount ?? "");
+    const [name, setName] = useState(entry?.name ?? start?.name ?? "");
     const [source, setSource] = useState(entry
         ? `${entry.accountId}:${entry.paymentMethodId ?? 0}` : `${startAccount || fallback}:0`);
-    const [to, setTo] = useState(entry?.toAccountId);
+    const [to, setTo] = useState(entry?.toAccountId ?? start?.to);
     const [categoryId, setCategoryId] = useState(entry?.categoryId);
     const [date, setDate] = useState(day);
     const [saving, setSaving] = useState(false);
@@ -173,6 +174,7 @@ Slip.propTypes = {
     entry: PropTypes.object,
     startType: PropTypes.string,
     startAccount: PropTypes.number,
+    start: PropTypes.object,
     onSave: PropTypes.func.isRequired,
 };
 

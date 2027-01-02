@@ -22,6 +22,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,7 +32,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AccountService {
 
-    static final int MAX_ACCOUNTS = 30;
+    static final int MAX_ACCOUNTS = 100; // people lent to or borrowed from count too
     static final int MAX_PAYMENT_METHODS = 20; // per account
 
     private final AccountRepository accounts;
@@ -115,23 +116,37 @@ public class AccountService {
         return before.atDay(Math.min(day, before.lengthOfMonth()));
     }
 
-    /** Card bills due within the given days that have not been mailed about; a profile id of 0 means everyone's. */
-    public List<RecurringService.Bill> cardBillsComingUp(long profileId, int days) {
+    /**
+     * Card bills, and money you owe a person by a date, due within the given days and not mailed about yet; a
+     * profile id of 0 means everyone's.
+     */
+    public List<RecurringService.Bill> billsComingUp(long profileId, int days) {
         LocalDate today = LocalDate.now(clock);
         List<RecurringService.Bill> coming = new ArrayList<>();
         for (AccountEntity card : accounts.findBillingCards(profileId)) {
             CardBillDTO bill = bill(card);
-            if (bill != null && bill.unpaid().signum() > 0 && !bill.dueDate().isBefore(today)
-                    && !bill.dueDate().isAfter(today.plusDays(days)) && !bill.dueDate().equals(card.getRemindedFor())) {
-                coming.add(new RecurringService.Bill(null, card.getId(), card.getProfile().getId(), card.getName(),
-                        "Credit card bill", bill.unpaid(), false, bill.dueDate()));
+            if (bill != null) {
+                comingUp(coming, card, "Credit card bill", bill.unpaid(), bill.dueDate(), today, days);
             }
+        }
+        for (AccountEntity person : accounts.findDuePeople(profileId)) {
+            BigDecimal owed = person.getOpeningBalance().add(accounts.sum(person.getId())).negate();
+            comingUp(coming, person, "Money you owe", owed, person.getDueDate(), today, days);
         }
         return coming;
     }
 
-    public void reminded(Long cardId, LocalDate due) {
-        accounts.markReminded(cardId, due);
+    private static void comingUp(List<RecurringService.Bill> coming, AccountEntity account, String what, BigDecimal owed,
+                                 LocalDate due, LocalDate today, int days) {
+        if (owed.signum() > 0 && !due.isBefore(today) && !due.isAfter(today.plusDays(days))
+                && !due.equals(account.getRemindedFor())) {
+            coming.add(new RecurringService.Bill(null, account.getId(), account.getProfile().getId(), account.getName(),
+                    what, owed, false, due));
+        }
+    }
+
+    public void reminded(Long accountId, LocalDate due) {
+        accounts.markReminded(accountId, due);
     }
 
     @Transactional
@@ -143,7 +158,7 @@ public class AccountService {
             }
         }
         if (dto.type() == null) {
-            throw new ValidationException("type", "Type is required: cash, bank, wallet or card");
+            throw new ValidationException("type", "Type is required: cash, bank, wallet, card or person");
         }
         if (dto.name() == null) {
             throw new ValidationException("name", "Name is required");
@@ -192,6 +207,9 @@ public class AccountService {
     public void makeDefault(Long id, ProfileEntity me) {
         accounts.lock(me.getId(), List.of(id));
         AccountEntity account = open(id, me);
+        if (account.getType() == AccountType.PERSON) {
+            throw new ValidationException("account", "A person cannot be the default account");
+        }
         accounts.findByProfileIdAndIsDefaultTrue(me.getId()).ifPresent(old -> old.setDefault(false));
         accounts.flush(); // only one row may be the default, even for a moment
         account.setDefault(true);
@@ -236,7 +254,7 @@ public class AccountService {
             }
             account.setName(dto.name().trim());
         }
-        if (dto.last4() != null) {
+        if (dto.last4() != null && account.getType() != AccountType.PERSON) {
             account.setLast4(blankToNull(dto.last4()));
         }
         if (dto.creditLimit() != null && account.getType() == AccountType.CARD) {
@@ -247,6 +265,9 @@ public class AccountService {
         }
         if (dto.inSafeToSpend() != null) {
             account.setInSafeToSpend(dto.inSafeToSpend());
+        }
+        if (account.getType() == AccountType.PERSON && dto.dueDate() != null) {
+            account.setDueDate(date(dto.dueDate()));
         }
         if (account.getType() == AccountType.CARD) {
             if (dto.statementDay() != null) {
@@ -259,6 +280,18 @@ public class AccountService {
                 account.setMinimumDue(dto.minimumDue().signum() == 0 ? null : dto.minimumDue());
                 account.setMinimumDueOn(LocalDate.now(clock));
             }
+        }
+    }
+
+    // empty takes the date off
+    private static LocalDate date(String text) {
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text);
+        } catch (DateTimeParseException e) {
+            throw new ValidationException("dueDate", "That date does not exist");
         }
     }
 
@@ -280,6 +313,7 @@ public class AccountService {
                 .openingBalance(a.getOpeningBalance()).balance(a.getOpeningBalance().add(sum))
                 .creditLimit(a.getCreditLimit()).isDefault(a.isDefault()).archived(a.isArchived())
                 .inSafeToSpend(a.isInSafeToSpend()).statementDay(a.getStatementDay()).dueDay(a.getDueDay())
-                .minimumDue(a.getMinimumDue()).bill(bill).importColumns(a.getImportColumns()).paymentMethods(methods).requestKey(a.getRequestKey()).build();
+                .minimumDue(a.getMinimumDue()).bill(bill)
+                .dueDate(a.getDueDate() == null ? null : a.getDueDate().toString()).importColumns(a.getImportColumns()).paymentMethods(methods).requestKey(a.getRequestKey()).build();
     }
 }

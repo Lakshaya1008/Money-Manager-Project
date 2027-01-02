@@ -1471,6 +1471,64 @@ class ApiTest {
                 org.mockito.ArgumentMatchers.contains("Blue card"));
     }
 
+    @Test
+    void lendingAndBorrowingMoveMoneyWithoutBeingSpending() throws Exception {
+        String token = user();
+        long cash = cash(token);
+        assertEquals(204, call("PUT", "/accounts/" + cash, token, "{\"balance\":5000}").status());
+        long ravi = openAccount(token, "{\"name\":\"Ravi\",\"type\":\"PERSON\",\"last4\":\"1234\"}");
+
+        assertEquals(201, transfer(token, cash, ravi, "500", "").status()); // lent
+        assertEquals(201, transfer(token, ravi, cash, "200", "").status()); // part of it back
+
+        assertEquals("4700.00", balance(token, cash));
+        assertEquals("300.00", balance(token, ravi)); // what is left, and together still 5,000
+        for (JsonNode a : call("GET", "/accounts", token, null).body()) {
+            if (a.get("id").asLong() == ravi) {
+                assertTrue(a.get("last4").isNull()); // a person has no card
+            }
+        }
+        assertEquals(400, call("POST", "/accounts/" + ravi + "/default", token, null).status());
+        assertEquals(400, call("DELETE", "/accounts/" + ravi, token, null).status()); // still owes
+        assertEquals(400, call("PUT", "/accounts/" + ravi, token, "{\"dueDate\":\"2027-02-30\"}").status());
+    }
+
+    @Test
+    void moneyYouOweCountsBeforePaydayAndIsMailedOnce() throws Exception {
+        String email = newEmail();
+        String token = newAccount(email);
+        switchEmails(token, true);
+        long cash = cash(token);
+        assertEquals(200, call("PUT", "/profile", token,
+                "{\"payday\":" + LocalDate.now(clock).plusDays(10).getDayOfMonth() + "}").status());
+        assertEquals(204, call("PUT", "/accounts/" + cash, token, "{\"balance\":5000}").status());
+        String due = LocalDate.now(clock).plusDays(2).toString();
+        long priya = openAccount(token, "{\"name\":\"Priya\",\"type\":\"PERSON\",\"dueDate\":\"" + due + "\"}");
+        long ravi = openAccount(token, "{\"name\":\"Ravi\",\"type\":\"PERSON\",\"dueDate\":\"" + due + "\"}");
+        assertEquals(201, transfer(token, priya, cash, "1000", "").status()); // borrowed
+        assertEquals(201, transfer(token, cash, ravi, "400", "").status()); // lent: owed to you, never a bill
+
+        JsonNode safe = call("GET", "/insights/safe-to-spend", token, null).body();
+        assertEquals(5600, safe.get("money").asInt()); // not what Ravi owes
+        assertEquals(1000, safe.get("bills").asInt());
+        assertEquals("Pay back Priya", safe.get("due").get(0).get("name").asString());
+
+        notifications.queueBills();
+        notifications.sendQueuedEmails();
+        jdbc.update("DELETE FROM email_jobs WHERE profile_id = ?", idOf(email)); // as on the next day
+        notifications.queueBills();
+        notifications.sendQueuedEmails();
+
+        ArgumentCaptor<String> mail = ArgumentCaptor.forClass(String.class);
+        verify(emailService, times(1)).sendEmail(eq(EmailKind.REMINDERS), eq(email), eq("Bills coming up"), mail.capture());
+        assertTrue(mail.getValue().contains("Priya") && mail.getValue().contains("Money you owe"), mail.getValue());
+        assertFalse(mail.getValue().contains("Ravi"), mail.getValue());
+
+        // without a date it is not counted
+        assertEquals(204, call("PUT", "/accounts/" + priya, token, "{\"dueDate\":\"\"}").status());
+        assertEquals(0, call("GET", "/insights/safe-to-spend", token, null).body().get("bills").asInt());
+    }
+
     private Reply changeInstruction(String token, long id, int day, String extra) throws Exception {
         JsonNode r = call("GET", "/recurring", token, null).body().get(0);
         return call("PUT", "/recurring/" + id, token, "{\"name\":\"Rent\",\"type\":\"expense\",\"amount\":900,\"categoryId\":"

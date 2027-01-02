@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -46,6 +47,15 @@ public interface AccountRepository extends JpaRepository<AccountEntity, Long> {
     @Query("select a from AccountEntity a join fetch a.profile p where a.statementDay is not null and a.dueDay is not null"
             + " and a.isArchived = false and p.isActive = true and p.remindersEnabled = true and (:me = 0 or p.id = :me)")
     List<AccountEntity> findBillingCards(long me);
+
+    /** Open person accounts with a date to pay back by, of users who want reminders; 0 means everyone's. */
+    @Query("select a from AccountEntity a join fetch a.profile p where a.type = in.lakshayajain.moneymanager.entity.AccountType.PERSON"
+            + " and a.dueDate is not null and a.isArchived = false and p.isActive = true and p.remindersEnabled = true"
+            + " and (:me = 0 or p.id = :me)")
+    List<AccountEntity> findDuePeople(long me);
+
+    @Query("select coalesce(sum(e.amount), 0) from EntryEntity e where e.account.id = :account")
+    BigDecimal sum(Long account);
 
     @Modifying
     @Query("update AccountEntity a set a.remindedFor = :due where a.id = :id")

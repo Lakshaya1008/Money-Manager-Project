@@ -83,7 +83,8 @@ const Import = () => {
         try {
             const [accounts, categories] = await Promise.all(
                 [API_ENDPOINTS.ACCOUNTS, API_ENDPOINTS.GET_ALL_CATEGORIES].map((url) => axiosConfig.get(url)));
-            const open = accounts.data.filter((a) => !a.archived);
+            // a person is not a bank: there is no statement to import into one
+            const open = accounts.data.filter((a) => !a.archived && a.type !== "PERSON");
             const heads = Object.fromEntries(["INCOME", "EXPENSE"].map((type) => [type, categories.data.filter((c) => c.type === type)]));
             setSetup({accounts: open, heads});
             setAccountId((current) => current || String(open.find((a) => a.isDefault)?.id ?? open[0]?.id ?? ""));

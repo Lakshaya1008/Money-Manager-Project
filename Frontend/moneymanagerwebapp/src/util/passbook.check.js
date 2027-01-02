@@ -208,6 +208,12 @@ const each = (amount) => ["2026-10-05", "2026-11-05", "2026-12-05"].map((date) =
 assert.equal(unusual(600.04, each(100.04)).length, 1);
 assert.equal(unusual(2168.53, each(1668.1)).length, 0);
 
+// money lent is not money you have: the All view drops by what went to the person
+const withRavi = [{id: 1, name: "Cash", type: "CASH", openingBalance: 5000}, {id: 2, name: "Ravi", type: "PERSON", openingBalance: 0}];
+const lent = [{id: 1, type: "transfer", accountId: 1, toAccountId: 2, amount: 500, date: "2027-01-02T10:00:00"}];
+assert.equal(passbookRows(lent, withRavi)[0].balance, 4500);
+assert.equal(passbookRows(lent, withRavi, 2)[0].balance, 500);
+
 console.log("passbook check ok");
 
 // a transfer says where it went, and is money in on the receiving account's tab

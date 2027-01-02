@@ -11,21 +11,23 @@ import {useUser} from "../hooks/useUser.jsx";
 import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {readAgain} from "../util/passbookStore.js";
-import {accountLabel, keyFor, totalOf} from "../util/passbook.js";
+import {accountLabel, keyFor, spendable, totalOf} from "../util/passbook.js";
 import {errorText, formatDate, formatMoney, todayInputValue} from "../util/util.js";
 
-const KINDS = {CASH: "Cash", BANK: "Bank", WALLET: "Wallet", CARD: "Credit card"};
+const KINDS = {CASH: "Cash", BANK: "Bank", WALLET: "Wallet", CARD: "Credit card", PERSON: "Person"};
 
 const AccountForm = ({account, onSave}) => {
     const [type, setType] = useState(account?.type ?? "BANK");
     const card = type === "CARD";
+    const person = type === "PERSON"; // added from Lend or borrow, edited here
     // a card's money is typed as what is owed, and stored as a minus balance
     const shown = account ? String(card ? 0 - account.balance : account.balance) : "";
     const [name, setName] = useState(account?.name ?? "");
     const [last4, setLast4] = useState(account?.last4 ?? "");
     const [balance, setBalance] = useState(shown);
     const [limit, setLimit] = useState(account?.creditLimit ? String(account.creditLimit) : "");
-    const [spendable, setSpendable] = useState(account?.inSafeToSpend ?? true);
+    const [counted, setCounted] = useState(account?.inSafeToSpend ?? true);
+    const [due, setDue] = useState(account?.dueDate ?? "");
     // the minimum of an older statement is not shown, and only a changed box is sent
     const opened = [String(account?.statementDay ?? ""), String(account?.dueDay ?? ""), String(account?.bill?.minimumDue ? account.minimumDue : "")];
     const [statementDay, setStatementDay] = useState(opened[0]);
@@ -33,10 +35,12 @@ const AccountForm = ({account, onSave}) => {
     const [minimumDue, setMinimumDue] = useState(opened[2]);
     const [saving, submit] = useSubmit(() => onSave({
         name, type,
-        ...(type !== "CASH" && {last4}),
+        ...(type !== "CASH" && !person && {last4}),
         // an unchanged or emptied balance is not sent: an entry added meanwhile must not be undone by it
         ...(balance !== shown && balance !== "" && {balance: card ? 0 - Number(balance) : Number(balance)}),
-        ...(card ? {creditLimit: Number(limit)} : {inSafeToSpend: spendable}),
+        ...(card && {creditLimit: Number(limit)}),
+        ...(!card && !person && {inSafeToSpend: counted}),
+        ...(person && due !== (account.dueDate ?? "") && {dueDate: due}),
         ...(card && statementDay !== opened[0] && {statementDay: Number(statementDay)}),
         ...(card && dueDay !== opened[1] && {dueDay: Number(dueDay)}),
         ...(card && minimumDue !== opened[2] && {minimumDue: Number(minimumDue)}),
@@ -50,17 +54,18 @@ const AccountForm = ({account, onSave}) => {
             {!account && (
                 <Field label="Kind">
                     <select value={type} onChange={(e) => setType(e.target.value)} className="field w-full">
-                        {Object.entries(KINDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                        {Object.entries(KINDS).filter(([value]) => value !== "PERSON")
+                            .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
                 </Field>
             )}
-            {type !== "CASH" && (
+            {type !== "CASH" && !person && (
                 <Field label="Last 4 digits (never the full number)">
                     <input value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ""))} inputMode="numeric"
                            pattern="[0-9]{4}" maxLength={4} className="field w-full"/>
                 </Field>
             )}
-            <Field label={card ? "Amount you owe today" : "Balance today"}>
+            <Field label={card ? "Amount you owe today" : person ? "What they owe you (minus if you owe them)" : "Balance today"}>
                 <input type="number" step="0.01" value={balance} onChange={(e) => setBalance(e.target.value)}
                        placeholder="0.00" className="field w-full"/>
             </Field>
@@ -87,9 +92,14 @@ const AccountForm = ({account, onSave}) => {
                     </Field>
                 </>
             )}
-            {!card && (
+            {person && (
+                <Field label="Pay back by (optional)">
+                    <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="field w-full"/>
+                </Field>
+            )}
+            {!card && !person && (
                 <label className="flex items-center gap-2 mb-3 text-sm">
-                    <input type="checkbox" checked={spendable} onChange={(e) => setSpendable(e.target.checked)}
+                    <input type="checkbox" checked={counted} onChange={(e) => setCounted(e.target.checked)}
                            className="w-5 h-5 accent-[#1D4E89] shrink-0"/>
                     Count this money in safe to spend (untick for savings)
                 </label>
@@ -99,6 +109,51 @@ const AccountForm = ({account, onSave}) => {
     );
 };
 AccountForm.propTypes = {account: PropTypes.object, onSave: PropTypes.func.isRequired};
+
+// Money handed to a person or taken from them, saved as a transfer between that account and theirs.
+const LendForm = ({people, accounts, onSave}) => {
+    const [way, setWay] = useState("lent");
+    const [name, setName] = useState("");
+    const [amount, setAmount] = useState("");
+    const [accountId, setAccountId] = useState(String((accounts.find((a) => a.isDefault) ?? accounts[0])?.id ?? ""));
+    const [date, setDate] = useState(todayInputValue());
+    const [due, setDue] = useState("");
+    const [saving, submit] = useSubmit(() => onSave({way, name: name.trim(), amount: Number(amount), accountId: Number(accountId), date, due}));
+
+    return (
+        <form onSubmit={submit}>
+            <Field label="What happened">
+                <select value={way} onChange={(e) => setWay(e.target.value)} className="field w-full">
+                    <option value="lent">I lent money</option>
+                    <option value="borrowed">I borrowed money</option>
+                </select>
+            </Field>
+            <Field label={way === "lent" ? "Who to" : "Who from"}>
+                <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} pattern=".*\S.*"
+                       list="people" autoComplete="off" className="field w-full"/>
+                <datalist id="people">{people.map((a) => <option key={a.id} value={a.name}/>)}</datalist>
+            </Field>
+            <Field label="Amount">
+                <input type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required
+                       className="field w-full"/>
+            </Field>
+            <Field label={way === "lent" ? "From" : "Into"}>
+                <select value={accountId} onChange={(e) => setAccountId(e.target.value)} required className="field w-full">
+                    {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
+                </select>
+            </Field>
+            <Field label="Date">
+                <input type="date" value={date} max={todayInputValue()} onChange={(e) => setDate(e.target.value)} required
+                       className="field w-full"/>
+            </Field>
+            <Field label="Pay back by (optional)">
+                <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="field w-full"/>
+            </Field>
+            <Save saving={saving}/>
+        </form>
+    );
+};
+LendForm.propTypes = {people: PropTypes.array.isRequired, accounts: PropTypes.array.isRequired, onSave: PropTypes.func.isRequired};
 
 const PaymentForm = ({account, onSave}) => {
     const [type, setType] = useState(account.type === "BANK" ? "DEBIT_CARD" : "UPI");
@@ -135,8 +190,9 @@ const Accounts = () => {
     useUser();
     const [accounts, setAccounts] = useState(null);
     const [failed, setFailed] = useState(false);
-    const [open, setOpen] = useState(null); // {kind: "account" | "pay" | "close" | "move", account}
+    const [open, setOpen] = useState(null); // {kind: "account" | "pay" | "close" | "move" | "lend" | "settle", account}
     const sentKey = useRef(null);
+    const personKey = useRef(null);
 
     const load = async () => {
         setFailed(false);
@@ -176,9 +232,49 @@ const Accounts = () => {
     const move = (body) => change(() => addOnce(API_ENDPOINTS.TRANSACTIONS, body), "Could not move the money");
 
     const listed = accounts?.filter((a) => !a.archived || Number(a.balance) !== 0) ?? [];
-    const have = totalOf(listed.filter((a) => a.type !== "CARD"), "balance");
-    const owe = 0 - totalOf(listed.filter((a) => a.type === "CARD"), "balance");
+    const people = listed.filter((a) => a.type === "PERSON");
+    const own = listed.filter((a) => a.type !== "PERSON");
+    const money = accounts?.filter((a) => !a.archived && a.type !== "PERSON") ?? [];
+    const owed = totalOf(people.filter((a) => a.balance > 0), "balance");
+    const totals = [
+        ["Net", totalOf(listed, "balance")],
+        ["You have", totalOf(listed.filter(spendable), "balance")],
+        ...(people.length ? [["Owed to you", owed]] : []),
+        ["You owe", 0 - totalOf(listed.filter((a) => a.type === "CARD" || (a.type === "PERSON" && a.balance < 0)), "balance")],
+    ];
+    const main = (money.find((a) => a.isDefault && spendable(a)) ?? money.find(spendable))?.id;
     const link = "underline text-purple-700 cursor-pointer py-1";
+
+    // A person not there yet gets an account first. Its key is kept until the money is saved too, so that
+    // pressing Save again after a failure adds neither twice.
+    const lend = ({way, name, amount, accountId, date, due}) => change(async () => {
+        const known = people.find((a) => !a.archived && a.name.toLowerCase() === name.toLowerCase());
+        let id = known?.id;
+        if (!known) {
+            const body = {name, type: "PERSON", ...(due && {dueDate: due})};
+            id = (await axiosConfig.post(API_ENDPOINTS.ACCOUNTS, {...body, requestKey: keyFor(personKey, body)})).data.id;
+        } else if (due || Number(known.balance) === 0) {
+            // settled before: the old date is not this loan's
+            await axiosConfig.put(API_ENDPOINTS.ACCOUNT(id), {dueDate: due});
+        }
+        await addOnce(API_ENDPOINTS.TRANSACTIONS, {
+            type: "transfer",
+            name: way === "lent" ? `Lent to ${name}` : `Borrowed from ${name}`,
+            amount,
+            ...(way === "lent" ? {accountId, toAccountId: id} : {accountId: id, toAccountId: accountId}),
+            ...(date !== todayInputValue() && {date}),
+        });
+        personKey.current = null;
+    }, "Could not save it");
+
+    // A transfer filled in with what is left, either way round.
+    const settling = (a) => ({
+        startAccount: a.balance > 0 ? a.id : main,
+        start: {
+            to: a.balance > 0 ? main : a.id, amount: String(Math.abs(a.balance)),
+            name: a.balance > 0 ? `${a.name} paid back` : `Paid back ${a.name}`,
+        },
+    });
 
     return (
         <Dashboard>
@@ -189,8 +285,8 @@ const Accounts = () => {
                     : <p className="text-gray-600">Opening your accounts…</p>)}
                 {accounts && (
                     <div className="max-w-3xl flex flex-col gap-4">
-                        <dl className="panel grid grid-cols-3 tabular-nums">
-                            {[["Net", have - owe], ["You have", have], ["You owe", owe]].map(([label, value]) => (
+                        <dl className={`panel grid tabular-nums ${totals.length > 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+                            {totals.map(([label, value]) => (
                                 <div key={label} className="px-3 py-3 min-w-0">
                                     <dt className="text-sm text-gray-600">{label}</dt>
                                     <dd className="dot text-lg break-words">₹{formatMoney(value)}</dd>
@@ -199,6 +295,10 @@ const Accounts = () => {
                         </dl>
                         <div className="flex flex-wrap gap-2">
                             <button type="button" className="add-btn" onClick={() => setOpen({kind: "account"})}>Add account</button>
+                            <button type="button" onClick={() => setOpen({kind: "lend"})}
+                                    className="press border border-purple-600 text-purple-700 rounded px-4 py-2 text-sm font-semibold cursor-pointer">
+                                Lend or borrow
+                            </button>
                             {accounts.filter((a) => !a.archived).length > 1 && (
                                 <button type="button" onClick={() => setOpen({kind: "move"})}
                                         className="press border border-purple-600 text-purple-700 rounded px-4 py-2 text-sm font-semibold cursor-pointer">
@@ -207,7 +307,7 @@ const Accounts = () => {
                             )}
                         </div>
                         <ul className="panel">
-                            {listed.map((a) => (
+                            {own.map((a) => (
                                 <li key={a.id} className="px-4 py-3 border-b last:border-b-0 border-[#C9D8E6]">
                                     <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                                         <h2 className="font-semibold break-words min-w-0">
@@ -263,6 +363,41 @@ const Accounts = () => {
                                 </li>
                             ))}
                         </ul>
+                        {people.length > 0 && (
+                            <section className="panel">
+                                <h2 className="panel-head text-sm">Lent and borrowed</h2>
+                                <ul className="tabular-nums">
+                                    {people.map((a) => (
+                                        <li key={a.id} className="px-4 py-3 border-b last:border-b-0 border-[#C9D8E6]">
+                                            <p className="font-semibold break-words">
+                                                {a.balance > 0 && `${a.name} owes you ₹${formatMoney(a.balance)}`}
+                                                {a.balance < 0 && <span className="text-[#8A1C1C]">You owe {a.name} ₹{formatMoney(0 - a.balance)}</span>}
+                                                {Number(a.balance) === 0 && <>{a.name} <span className="font-normal text-gray-600">· settled</span></>}
+                                            </p>
+                                            {a.dueDate && Number(a.balance) !== 0 && (
+                                                <p className="text-sm text-gray-600">
+                                                    {a.dueDate < todayInputValue() ? "Was due" : "Due"} {formatDate(a.dueDate)}
+                                                </p>
+                                            )}
+                                            {!a.archived && (
+                                                <div className="flex flex-wrap gap-x-4 text-sm">
+                                                    {Number(a.balance) !== 0 && main && (
+                                                        <button type="button" className={link} aria-label={`Settle with ${a.name}`}
+                                                                onClick={() => setOpen({kind: "settle", account: a})}>Settle</button>
+                                                    )}
+                                                    <button type="button" className={link} aria-label={`Edit ${a.name}`}
+                                                            onClick={() => setOpen({kind: "account", account: a})}>Edit</button>
+                                                    {Number(a.balance) === 0 && (
+                                                        <button type="button" className={link} aria-label={`Close ${a.name}`}
+                                                                onClick={() => setOpen({kind: "close", account: a})}>Close</button>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+                        )}
                         <Forecast changed={accounts}/>
                     </div>
                 )}
@@ -276,6 +411,13 @@ const Accounts = () => {
                 </Modal>
                 <Modal isOpen={open?.kind === "move"} onClose={() => setOpen(null)} title="Transfer">
                     {open?.kind === "move" && <Slip accounts={accounts} categories={{}} startType="transfer" onSave={move}/>}
+                </Modal>
+                <Modal isOpen={open?.kind === "lend"} onClose={() => setOpen(null)} title="Lend or borrow">
+                    {open?.kind === "lend" && <LendForm people={people.filter((a) => !a.archived)} accounts={money} onSave={lend}/>}
+                </Modal>
+                <Modal isOpen={open?.kind === "settle"} onClose={() => setOpen(null)} title="Settle up">
+                    {open?.kind === "settle" && <Slip accounts={accounts} categories={{}} startType="transfer"
+                                                      {...settling(open.account)} onSave={move}/>}
                 </Modal>
                 <Modal isOpen={open?.kind === "close"} onClose={() => setOpen(null)} title="Close account">
                     {open?.kind === "close" && <DeleteAlert action="Close" working="Closing…"
