@@ -152,8 +152,10 @@ export function unusualSpending(entries, month) {
     }
     return [...heads.values()]
         .filter((h) => h.past.filter(Boolean).length >= 2)
-        .map((h) => ({id: h.id, name: h.name, now: h.now / 100, usual: Math.round((h.past[0] + h.past[1] + h.past[2]) / 3) / 100}))
-        .filter((h) => h.now > h.usual * 1.3 && h.now - h.usual >= 500);
+        .map((h) => ({...h, sum: h.past[0] + h.past[1] + h.past[2]}))
+        // in whole paise against the 3 month sum, so that a figure on the line falls on the right side of it
+        .filter((h) => h.now * 30 > h.sum * 13 && h.now * 3 - h.sum >= 150000)
+        .map((h) => ({id: h.id, name: h.name, now: h.now / 100, usual: Math.round(h.sum / 3) / 100}));
 }
 
 // What an entry did to the money in the accounts shown.

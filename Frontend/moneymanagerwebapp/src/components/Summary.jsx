@@ -93,7 +93,7 @@ export const Unusual = ({rows}) => {
             <h2 className="panel-head text-sm">More than usual</h2>
             <ul>
                 {heads.map((h) => (
-                    <li key={h.id} className="px-4 py-2 text-sm border-b last:border-b-0 border-[#C9D8E6]">
+                    <li key={h.id} className="px-4 py-2 text-sm break-words border-b last:border-b-0 border-[#C9D8E6]">
                         <span className="font-semibold">{h.name}</span> ₹{formatMoney(h.now)} this month, usually ₹{formatMoney(h.usual)}
                     </li>
                 ))}

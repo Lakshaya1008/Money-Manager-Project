@@ -203,6 +203,11 @@ assert.equal(unusual(6200, threeMonths.slice(0, 2)).length, 1);
 assert.deepEqual(unusual(899, [spend("2026-11-05", 600), spend("2026-12-05", 600)]), []); // ₹499 over the average of 400
 assert.deepEqual(unusualSpending([...threeMonths, spend("2027-01-03", 9000, 1, "transfer")], "2027-01"), []);
 
+// on the line: ₹500 over to the paisa shows, exactly 30% over does not
+const each = (amount) => ["2026-10-05", "2026-11-05", "2026-12-05"].map((date) => spend(date, amount));
+assert.equal(unusual(600.04, each(100.04)).length, 1);
+assert.equal(unusual(2168.53, each(1668.1)).length, 0);
+
 console.log("passbook check ok");
 
 // a transfer says where it went, and is money in on the receiving account's tab
