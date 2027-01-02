@@ -345,6 +345,11 @@ The rest (token lifetime, separate sender addresses, unsubscribe webhook, Turnst
 | `POST` | `/recurring/{id}/confirm`, `/skip` | Record or skip a bill that asks for its amount |
 | `GET` | `/insights/safe-to-spend` | What can be spent today, with every part of the sum |
 | `GET` | `/insights/cash-flow?days=30` | Estimated money at the end of each of the next 7, 30 or 90 days |
+| `GET` | `/insights/subscriptions` | Payments that come round each month |
+| `POST` | `/insights/subscriptions/dismiss` | Hide one that is not a subscription |
+| `POST` | `/messages/parse` | A draft entry from a pasted bank or UPI message; saves nothing |
+| `POST`, `GET` | `/imports`, `/imports/{id}/rows`, `/imports/{id}` | Send a statement's rows and see which are new |
+| `POST` | `/imports/{id}/confirm` | Add the picked rows as entries |
 | `POST` | `/transactions` | Add income, an expense or a transfer; a `requestKey` sent twice saves once |
 | `PUT`, `DELETE` | `/transactions/{id}` | Edit or delete an entry |
 | `POST` | `/filter` | Search entries, in pages |

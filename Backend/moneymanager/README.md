@@ -299,6 +299,13 @@ When `TURNSTILE_SECRET_KEY` is set, `/register`, `/forgot-password` and `/resend
 | `POST` | `/recurring/{id}/confirm`, `/skip` | `dueDate` and, to record, `amount` of a bill that asks |
 | `GET` | `/insights/safe-to-spend` | What can be spent today; set `payday` (1 to 31) and `monthlySavingsTarget` with `PUT /profile` |
 | `GET` | `/insights/cash-flow?days=30` | Estimate for the next 7, 30 or 90 days; a card's bill needs `statementDay` and `dueDay` on the account |
+| `GET` | `/insights/subscriptions` | Same shop, about the same amount, about a month apart, 3 times running |
+| `POST` | `/insights/subscriptions/dismiss` | `name` of one to stop suggesting |
+| `POST` | `/messages/parse` | `text` of one bank or UPI message; not stored or logged; one with an OTP is refused |
+| `POST` | `/imports` | `accountId`, `fileHash` (SHA-256 of the file); a file can be imported once |
+| `POST` | `/imports/{id}/rows` | Up to 100 rows: `line`, `date`, `amount` (below 0 is money out), `description`, `referenceNo` |
+| `GET` | `/imports/{id}` | Each row as `NEW`, `MATCHED` or `UNCLEAR` |
+| `POST` | `/imports/{id}/confirm` | `rows`: `id` and `categoryId` of those to add, all or none |
 | `POST` | `/transactions` | Add `income`, `expense` or `transfer` (with `toAccountId`); a `requestKey` sent twice saves once |
 | `PUT` | `/transactions/{id}` | Change only what is sent |
 | `DELETE` | `/transactions/{id}` | Delete an entry |

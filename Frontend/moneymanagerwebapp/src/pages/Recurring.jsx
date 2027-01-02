@@ -100,7 +100,8 @@ const Recurring = () => {
     useUser();
     const [data, setData] = useState(null); // {rules, accounts, categories}
     const [failed, setFailed] = useState(false);
-    const [open, setOpen] = useState(null); // {kind: "form" | "delete", rule}
+    const [open, setOpen] = useState(null); // {kind: "form" | "delete", rule, draft: a suggestion being tracked}
+    const [suggested, setSuggested] = useState([]);
     const sentKey = useRef(null);
 
     const load = async () => {
@@ -110,6 +111,8 @@ const Recurring = () => {
                 [API_ENDPOINTS.RECURRING, API_ENDPOINTS.ACCOUNTS, API_ENDPOINTS.GET_ALL_CATEGORIES]
                     .map((url) => axiosConfig.get(url)));
             setData({rules: rules.data, accounts: accounts.data.filter((a) => !a.archived), categories: categories.data});
+            // a suggestion is extra: the page works without it
+            axiosConfig.get(API_ENDPOINTS.SUBSCRIPTIONS).then((found) => setSuggested(found.data)).catch(() => setSuggested([]));
         } catch (error) {
             setFailed(true);
             toast.error(errorText(error, "Could not open your standing instructions"));
@@ -141,6 +144,16 @@ const Recurring = () => {
 
     const settle = (rule, action, amount) => change(() => axiosConfig.post(
         `${API_ENDPOINTS.RECURRING_ONE(rule.id)}/${action}`, {dueDate: rule.nextDate, amount}), "Could not record it");
+
+    // opens the form filled in; nothing is saved until the person saves it
+    const track = (s) => setOpen({kind: "form", draft: {
+        name: s.name, type: "expense", amount: s.monthly, categoryId: s.categoryId,
+        accountId: data.accounts.some((a) => a.id === s.accountId) ? s.accountId : undefined,
+        dayOfMonth: Number(s.next.slice(8, 10)),
+    }});
+
+    const dismiss = (s) => change(() => axiosConfig.post(`${API_ENDPOINTS.SUBSCRIPTIONS}/dismiss`, {name: s.name}),
+        "Could not hide it");
 
     const month = todayInputValue().slice(0, 7);
     const left = data?.rules.filter((r) => r.type === "expense" && !r.paused && !ended(r) && r.nextDate.startsWith(month)) ?? [];
@@ -199,12 +212,32 @@ const Recurring = () => {
                                 </li>
                             ))}
                         </ul>
+                        {suggested.length > 0 && (
+                            <section className="panel">
+                                <h2 className="panel-head">Looks like a subscription</h2>
+                                <ul>
+                                    {suggested.map((s) => (
+                                        <li key={s.name} className="px-4 py-3 border-b last:border-b-0 border-[#C9D8E6]">
+                                            <p className="font-semibold break-words">{s.name}</p>
+                                            <p className="text-sm text-gray-600">
+                                                ₹{formatMoney(s.monthly)} a month, ₹{formatMoney(s.yearly)} a year · next about {formatDate(s.next)}
+                                            </p>
+                                            <div className="flex flex-wrap gap-x-4 text-sm">
+                                                <button type="button" className={link} aria-label={`Track ${s.name}`} onClick={() => track(s)}>Track this</button>
+                                                <button type="button" className={link} aria-label={`${s.name} is not a subscription`}
+                                                        onClick={() => dismiss(s)}>Not a subscription</button>
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+                        )}
                     </div>
                 )}
 
                 <Modal isOpen={open?.kind === "form"} onClose={() => setOpen(null)}
                        title={open?.rule ? "Edit instruction" : "Add instruction"}>
-                    {open?.kind === "form" && <RuleForm rule={open.rule} accounts={data.accounts}
+                    {open?.kind === "form" && <RuleForm rule={open.rule ?? open.draft} accounts={data.accounts}
                                                         categories={data.categories} onSave={save}/>}
                 </Modal>
                 <Modal isOpen={open?.kind === "delete"} onClose={() => setOpen(null)} title="Delete instruction">

@@ -3,7 +3,9 @@ import {Link} from "react-router";
 import PropTypes from "prop-types";
 import toast from "react-hot-toast";
 import {accountLabel, sources} from "../util/passbook.js";
-import {todayInputValue} from "../util/util.js";
+import {errorText, todayInputValue} from "../util/util.js";
+import axiosConfig from "../util/axiosConfig.jsx";
+import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {amountInWords} from "../util/words.js";
 
 const KINDS = [["expense", "Out"], ["income", "In"], ["transfer", "Transfer"]];
@@ -48,6 +50,29 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
     const [categoryId, setCategoryId] = useState(entry?.categoryId);
     const [date, setDate] = useState(day);
     const [saving, setSaving] = useState(false);
+    const [message, setMessage] = useState("");
+    const [pasted, setPasted] = useState(null); // {referenceNo, merchant} of the message the fields came from
+
+    // Fills the fields for the person to check. Nothing is saved until Save.
+    const read = async () => {
+        if (!message.trim()) return;
+        try {
+            const {data} = await axiosConfig.post(API_ENDPOINTS.PARSE_MESSAGE, {text: message});
+            const kind = data.type.toLowerCase();
+            setType(kind);
+            if (data.amount) setAmount(String(data.amount));
+            if (data.merchant) setName(data.merchant);
+            if (data.date) setDate(data.date);
+            if (data.accountId) setSource(`${data.accountId}:${data.paymentMethodId ?? 0}`);
+            setCategoryId(data.categoryId ?? undefined);
+            setPasted({referenceNo: data.referenceNo, merchant: data.merchant});
+            setMessage("");
+            if (data.alreadySaved) toast.error("This payment is already in your passbook");
+            else if (!data.amount) toast.error("No amount found. Fill it in yourself");
+        } catch (error) {
+            toast.error(errorText(error, "Could not read the message"));
+        }
+    };
 
     const moving = type === "transfer";
     // a transfer leaves an account, not one of its cards
@@ -76,6 +101,8 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
             paymentMethodId: picked.paymentMethodId,
             ...(moving ? {toAccountId: to} : {categoryId}),
             ...(changed && {date: entry ? `${date}T${entry.date.split("T")[1] || "00:00:00"}` : date}),
+            ...(pasted?.referenceNo && {referenceNo: pasted.referenceNo}),
+            ...(pasted?.merchant && !moving && {merchant: pasted.merchant}),
         });
         setSaving(false);
     };
@@ -85,6 +112,17 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
 
     return (
         <form onSubmit={submit} noValidate>
+            {!entry && categories.expense && (
+                <div className="border border-dashed border-[#7D8FA6] rounded p-2 mb-4">
+                    <label htmlFor="slip-message" className="block text-sm font-medium mb-1">Paste a bank or UPI message (optional)</label>
+                    <textarea id="slip-message" value={message} onChange={(e) => setMessage(e.target.value)} maxLength={1000}
+                              rows={2} className="field w-full text-sm"/>
+                    <button type="button" onClick={read} disabled={!message.trim()}
+                            className="underline text-purple-700 text-sm cursor-pointer py-1 disabled:opacity-50">
+                        Fill the slip from it
+                    </button>
+                </div>
+            )}
             {/* without categories, as on the Accounts page, only a transfer can be written */}
             {!entry && categories.expense && <Chips legend="Kind" name="kind" options={KINDS} value={type} onChange={(kind) => {
                 setType(kind);

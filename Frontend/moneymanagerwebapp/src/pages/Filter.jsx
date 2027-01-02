@@ -2,6 +2,7 @@ import Dashboard from "../components/Dashboard.jsx";
 import { useUser } from "../hooks/useUser.jsx";
 import { Download, Mail, Search } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Link } from "react-router";
 import axiosConfig from "../util/axiosConfig.jsx";
 import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
@@ -171,7 +172,8 @@ const Filter = () => {
     return (
         <Dashboard activeMenu="Filters">
             <div className="py-5 pb-10">
-                <h1 className="text-2xl font-semibold mb-4">Statements</h1>
+                <h1 className="text-2xl font-semibold">Statements</h1>
+                <p className="mb-4 text-sm"><Link to="/import" className="underline text-purple-700">Import a bank statement</Link></p>
                 <div className="flex flex-col gap-4">
                         <section className="panel">
                             <h2 className="panel-head">Find entries</h2>
