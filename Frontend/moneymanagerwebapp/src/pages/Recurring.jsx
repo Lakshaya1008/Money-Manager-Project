@@ -139,6 +139,8 @@ const Recurring = () => {
         } else {
             await axiosConfig.post(API_ENDPOINTS.RECURRING, {...body, requestKey: keyFor(sentKey, body)});
             sentKey.current = null;
+            // tracked under another name, the suggestion would otherwise stay and be tracked twice
+            if (open.draft) await axiosConfig.post(`${API_ENDPOINTS.SUBSCRIPTIONS}/dismiss`, {name: open.draft.name});
         }
     }, "Could not save the instruction");
 

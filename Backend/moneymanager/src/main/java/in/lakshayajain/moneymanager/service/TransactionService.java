@@ -12,6 +12,7 @@ import in.lakshayajain.moneymanager.exception.ValidationException;
 import in.lakshayajain.moneymanager.repository.CategoryRepository;
 import in.lakshayajain.moneymanager.repository.TransactionRepository;
 import in.lakshayajain.moneymanager.util.DateRange;
+import in.lakshayajain.moneymanager.util.Reference;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -27,7 +28,6 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -66,17 +66,20 @@ public class TransactionService {
         entry.setType(dto.type());
         entry.setRequestKey(dto.requestKey());
         entry.setDate(LocalDateTime.now(clock));
-        if (dto.referenceNo() != null && !dto.referenceNo().isEmpty()) {
-            String reference = dto.referenceNo().toUpperCase(Locale.ROOT);
-            if (transactions.existsByProfileIdAndReferenceNo(me.getId(), reference)) {
+        apply(entry, dto, me);
+        String reference = Reference.of(dto.referenceNo());
+        if (reference != null) {
+            List<TransactionEntity> same = transactions.findByProfileIdAndReferenceNoAndType(me.getId(), reference, dto.type());
+            if (same.stream().anyMatch(t -> t.amount().compareTo(entry.amount()) == 0)) {
                 throw new ValidationException("referenceNo", "This payment is already in your passbook");
             }
-            entry.setReferenceNo(reference);
+            if (same.isEmpty()) { // a fee under its payment's number is kept without it
+                entry.setReferenceNo(reference);
+            }
         }
-        apply(entry, dto, me);
         TransactionDTO saved = toDTO(transactions.save(entry));
-        if (dto.merchant() != null && !dto.merchant().isBlank() && saved.categoryId() != null
-                && dto.type() != TransactionType.TRANSFER) {
+        // a shop is where money is spent: a refund from it must not change what it is filed under
+        if (dto.merchant() != null && !dto.merchant().isBlank() && dto.type() == TransactionType.EXPENSE) {
             rules.remember(me.getId(), dto.merchant(), saved.categoryId());
         }
         return saved;

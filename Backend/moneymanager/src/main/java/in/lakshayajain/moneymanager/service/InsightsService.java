@@ -124,7 +124,8 @@ public class InsightsService {
         Map<String, List<TransactionDTO>> shops = transactions.search(EnumSet.of(TransactionType.EXPENSE),
                         new DateRange(today.minusMonths(6).atStartOfDay(), DateRange.day(today).end()), "")
                 .stream().filter(t -> t.dueDate() == null)
-                .collect(Collectors.groupingBy(t -> MerchantRules.key(t.name())));
+                // a statement's line carries a new number each month
+                .collect(Collectors.groupingBy(t -> MerchantRules.key(t.name().replaceAll("[0-9]{4,}", ""))));
         List<SubscriptionDTO> found = new ArrayList<>();
         shops.forEach((shop, list) -> {
             list.sort(Comparator.comparing(TransactionDTO::date)); // oldest first

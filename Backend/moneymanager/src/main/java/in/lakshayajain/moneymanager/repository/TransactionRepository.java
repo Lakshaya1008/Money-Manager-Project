@@ -24,6 +24,8 @@ public interface TransactionRepository extends JpaRepository<TransactionEntity, 
 
     boolean existsByProfileIdAndReferenceNo(Long profileId, String referenceNo);
 
+    List<TransactionEntity> findByProfileIdAndReferenceNoAndType(Long profileId, String referenceNo, TransactionType type);
+
     long countByProfileIdAndType(Long profileId, TransactionType type);
 
     @Query("""

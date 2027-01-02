@@ -9,6 +9,7 @@ import in.lakshayajain.moneymanager.exception.ResourceNotFoundException;
 import in.lakshayajain.moneymanager.exception.ValidationException;
 import in.lakshayajain.moneymanager.repository.TransactionRepository;
 import in.lakshayajain.moneymanager.util.DateRange;
+import in.lakshayajain.moneymanager.util.Reference;
 import lombok.RequiredArgsConstructor;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -38,6 +39,7 @@ public class ImportService {
 
     static final int DAYS_APART = 2;
     static final int KEEP_DAYS = 30;
+    static final int MAX_ROWS = 1_000; // what one confirmation can add in good time
 
     private final JdbcTemplate jdbc;
     private final AccountService accounts;
@@ -78,11 +80,18 @@ public class ImportService {
         if (!mine(id, me).open()) {
             throw new ValidationException("rows", "This file has already been imported");
         }
+        LocalDate last = LocalDate.now(clock).plusYears(1);
+        if (rows.rows().stream().anyMatch(r -> r.date().getYear() < 1990 || r.date().isAfter(last))) {
+            throw new ValidationException("rows", "A row has a date that cannot be right. Check the date column");
+        }
         jdbc.batchUpdate("""
                 INSERT INTO import_rows (batch_id, line, date, amount, description, reference_no)
                 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (batch_id, line) DO NOTHING""",
                 rows.rows().stream().filter(r -> r.amount().signum() != 0).map(r -> new Object[]{id, r.line(), r.date(),
-                        r.amount(), blankToNull(r.description()), reference(r.referenceNo())}).toList());
+                        r.amount(), blankToNull(r.description()), Reference.of(r.referenceNo())}).toList());
+        if (jdbc.queryForObject("SELECT count(*) FROM import_rows WHERE batch_id = ?", Integer.class, id) > MAX_ROWS) {
+            throw new ValidationException("rows", "A file can have up to " + MAX_ROWS + " rows. Split it by month");
+        }
     }
 
     /** Each row against the account's entries: already there, new, or for the person to judge. */
@@ -99,11 +108,15 @@ public class ImportService {
 
         Map<Long, ImportDTO.Status> status = new HashMap<>();
         Set<Long> claimed = new HashSet<>();
-        // the bank's own number settles it first
+        // the bank's own number settles it first: on this account, for the same money
         for (Line line : lines) {
-            if (line.reference() != null && entries.existsByProfileIdAndReferenceNo(me.getId(), line.reference())) {
-                status.put(line.id(), ImportDTO.Status.MATCHED);
-                there.stream().filter(t -> line.reference().equals(t.referenceNo())).forEach(t -> claimed.add(t.id()));
+            if (line.reference() != null) {
+                there.stream().filter(t -> !claimed.contains(t.id()) && line.reference().equals(t.referenceNo())
+                                && signed(t, batch.accountId()).compareTo(line.amount()) == 0)
+                        .findFirst().ifPresent(t -> {
+                            claimed.add(t.id());
+                            status.put(line.id(), ImportDTO.Status.MATCHED);
+                        });
             }
         }
         // then the same money within two days; an entry two rows want is nobody's until the person says
@@ -113,14 +126,19 @@ public class ImportService {
             if (status.containsKey(line.id())) {
                 continue;
             }
-            List<Long> candidates = there.stream()
+            // the number is in the passbook for another amount or account: a fee, a refund, the other side of a transfer
+            if (line.reference() != null && entries.existsByProfileIdAndReferenceNo(me.getId(), line.reference())) {
+                status.put(line.id(), ImportDTO.Status.UNCLEAR);
+                continue;
+            }
+            List<TransactionDTO> candidates = there.stream()
                     .filter(t -> !claimed.contains(t.id()) && signed(t, batch.accountId()).compareTo(line.amount()) == 0
-                            && Math.abs(ChronoUnit.DAYS.between(t.date().toLocalDate(), line.date())) <= DAYS_APART
-                            && (line.reference() == null || t.referenceNo() == null))
-                    .map(TransactionDTO::id).toList();
-            if (candidates.size() == 1) {
-                only.put(line.id(), candidates.getFirst());
-                wanted.merge(candidates.getFirst(), 1, Integer::sum);
+                            && Math.abs(ChronoUnit.DAYS.between(t.date().toLocalDate(), line.date())) <= DAYS_APART)
+                    .toList();
+            // two different numbers may or may not be one payment, so that is not for this to decide
+            if (candidates.size() == 1 && (line.reference() == null || candidates.getFirst().referenceNo() == null)) {
+                only.put(line.id(), candidates.getFirst().id());
+                wanted.merge(candidates.getFirst().id(), 1, Integer::sum);
             } else {
                 status.put(line.id(), candidates.isEmpty() ? ImportDTO.Status.NEW : ImportDTO.Status.UNCLEAR);
             }
@@ -130,13 +148,14 @@ public class ImportService {
 
         return lines.stream().map(line -> new ImportDTO.Found(line.id(), line.date(), line.amount(), line.description(),
                 status.get(line.id()),
-                line.description() == null ? null : rules.categoryOf(me.getId(), line.description()))).toList();
+                line.description() == null ? null : rules.categoryIn(me.getId(), line.description()))).toList();
     }
 
     /** The picked rows become entries, all or none, and the file cannot be imported again. */
     @Transactional
     public int confirm(long id, ImportDTO.Confirm picked, ProfileEntity me) {
         Batch batch = mine(id, me);
+        accounts.hold(me, batch.accountId()); // two files for one account are added one after the other
         Map<Long, ImportDTO.Found> found = new HashMap<>();
         rows(id, me).forEach(row -> found.put(row.id(), row));
         Map<Long, String> references = new HashMap<>();
@@ -165,9 +184,9 @@ public class ImportService {
                     .date(row.date().atStartOfDay())
                     .accountId(batch.accountId())
                     .categoryId(pick.categoryId() != null ? pick.categoryId() : row.categoryId())
-                    // two lines of one payment, such as a fee, share a number: only the first keeps it
-                    .referenceNo(reference != null && used.add(reference) ? reference : null)
-                    .merchant(row.description())
+                    // lines of one payment, such as its fee, share a number: only the first keeps it
+                    .referenceNo(reference != null && used.add(reference)
+                            && !entries.existsByProfileIdAndReferenceNo(me.getId(), reference) ? reference : null)
                     .build());
             added++;
         }
@@ -203,9 +222,5 @@ public class ImportService {
 
     private static String blankToNull(String text) {
         return text == null || text.isBlank() ? null : text.trim();
-    }
-
-    private static String reference(String text) {
-        return blankToNull(text) == null ? null : text.trim().toUpperCase(java.util.Locale.ROOT);
     }
 }

@@ -7,9 +7,10 @@ CREATE TABLE merchant_rules (
     PRIMARY KEY (profile_id, merchant)
 );
 
--- the bank's own number for a payment, so the same message or statement line cannot be saved twice
+-- the bank's own number for a payment, so the same message or statement line cannot be saved twice;
+-- a refund carries its payment's number, which is why the type is part of it
 ALTER TABLE transactions ADD COLUMN reference_no VARCHAR(40);
-CREATE UNIQUE INDEX uq_tx_reference ON transactions (profile_id, reference_no);
+CREATE UNIQUE INDEX uq_tx_reference ON transactions (profile_id, reference_no, type);
 
 -- statement rows wait here until the person picks which to add
 ALTER TABLE accounts ADD COLUMN import_columns VARCHAR(100);

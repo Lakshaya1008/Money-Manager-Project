@@ -32,6 +32,12 @@ public class MessageService {
         if (MessageParser.hasCode(text)) {
             throw new ValidationException("text", "This message has a one-time code. Never paste those anywhere");
         }
+        if (MessageParser.hasNotHappened(text)) {
+            throw new ValidationException("text", "This message is about a payment that has not been made");
+        }
+        if (MessageParser.paysACard(text)) {
+            throw new ValidationException("text", "This is a card bill payment. Add it with Transfer");
+        }
         MessageParser.Parsed found = MessageParser.parse(text);
         TransactionType type = found.moneyIn() ? TransactionType.INCOME : TransactionType.EXPENSE;
 

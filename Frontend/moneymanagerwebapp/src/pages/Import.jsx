@@ -9,13 +9,16 @@ import axiosConfig from "../util/axiosConfig.jsx";
 import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {readAgain} from "../util/passbookStore.js";
 import {accountLabel, isOther} from "../util/passbook.js";
-import {parseCsv, statementRows} from "../util/csv.js";
+import {chunksOf, headerOf, parseCsv, statementRows} from "../util/csv.js";
 import {errorText, formatDate, formatMoney} from "../util/util.js";
 
-const CHUNK = 100; // the most the server takes at once
+const MAX_ROWS = 1000; // what one confirmation can add in good time
 const COLUMNS = [["date", "Date"], ["description", "Description"], ["amount", "Amount, or money out"],
-    ["credit", "Money in, if it has its own column"], ["reference", "Reference number, if any"]];
-const NONE = {date: -1, description: -1, amount: -1, credit: -1, reference: -1, flip: false};
+    ["credit", "Money in, if it has its own column"], ["mark", "Dr or Cr, if it has its own column"],
+    ["reference", "Reference number, if any"]];
+const NONE = {date: -1, description: -1, amount: -1, credit: -1, mark: -1, reference: -1, flip: false};
+const asSaved = ({date, description, amount, credit, mark, reference, flip}) =>
+    [date, description, amount, credit, mark, reference, flip ? 1 : 0].join(",");
 
 const fileHash = async (file) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -23,9 +26,9 @@ const fileHash = async (file) => Array.from(new Uint8Array(await crypto.subtle.d
 // the choice made for this account's last statement, if this file has those columns
 const remembered = (account, width) => {
     const saved = account?.importColumns?.split(",").map(Number);
-    if (saved?.length !== 6 || saved.some((n) => Number.isNaN(n) || n >= width)) return NONE;
-    const [date, description, amount, credit, reference, flip] = saved;
-    return {date, description, amount, credit, reference, flip: flip === 1};
+    if (saved?.length !== 7 || saved.some((n) => Number.isNaN(n) || n >= width)) return NONE;
+    const [date, description, amount, credit, mark, reference, flip] = saved;
+    return {date, description, amount, credit, mark, reference, flip: flip === 1};
 };
 
 const Rows = ({title, note, rows, picks, heads, onPick}) => rows.length > 0 && (
@@ -99,13 +102,16 @@ const Import = () => {
         setFile(null);
         if (!chosen) return;
         if (chosen.size > 1_000_000) return toast.error("Choose a file under 1 MB: one month or a few");
-        const table = parseCsv(await chosen.text());
-        const width = table.reduce((most, cells) => Math.max(most, cells.length), 0);
-        if (width < 2 || table.length > 5000) return toast.error("This does not look like a statement saved as CSV, up to 5,000 lines");
-        // bank files often start with an address block: the first widest line is the column headings
-        const header = table.find((cells) => cells.length === width);
+        let table;
+        try {
+            table = parseCsv(await chosen.text());
+        } catch (error) {
+            return toast.error(error.message);
+        }
+        const header = headerOf(table);
+        if (header.length < 2 || table.length > 5000) return toast.error("This does not look like a statement saved as CSV, up to 5,000 lines");
         setFile({table, hash: await fileHash(chosen), header});
-        setColumns(remembered(account, width));
+        setColumns(remembered(account, header.length));
     };
 
     const check = async (e) => {
@@ -114,16 +120,16 @@ const Import = () => {
         if (columns.date < 0 || columns.amount < 0 || columns.description < 0) {
             return toast.error("Pick the date, description and amount columns");
         }
-        const {rows, skipped} = statementRows(file.table, columns);
+        const {rows, skipped, unreadable} = statementRows(file.table, columns);
         if (!rows.length) return toast.error("No rows with a date and an amount were found. Check the columns");
+        if (rows.length > MAX_ROWS) return toast.error(`This file has ${rows.length} rows. Split it by month, ${MAX_ROWS} at most`);
         setBusy(true);
         try {
             const {data: {id}} = await axiosConfig.post(API_ENDPOINTS.IMPORTS, {
-                accountId: Number(accountId), fileHash: file.hash,
-                columns: [columns.date, columns.description, columns.amount, columns.credit, columns.reference, columns.flip ? 1 : 0].join(","),
+                accountId: Number(accountId), fileHash: file.hash, columns: asSaved(columns),
             });
-            for (let i = 0; i < rows.length; i += CHUNK) {
-                await axiosConfig.post(`${API_ENDPOINTS.IMPORTS}/${id}/rows`, {rows: rows.slice(i, i + CHUNK)});
+            for (const chunk of chunksOf(rows)) {
+                await axiosConfig.post(`${API_ENDPOINTS.IMPORTS}/${id}/rows`, {rows: chunk});
             }
             const {data: found} = await axiosConfig.get(`${API_ENDPOINTS.IMPORTS}/${id}`);
             const picks = Object.fromEntries(found.filter((r) => r.status !== "MATCHED").map((r) => {
@@ -131,7 +137,7 @@ const Import = () => {
                 const categoryId = heads.find((c) => c.id === r.categoryId)?.id ?? (heads.find(isOther) ?? heads[0])?.id;
                 return [r.id, {categoryId, on: r.status === "NEW" && Boolean(categoryId)}];
             }));
-            setResult({id, rows: found, picks, skipped});
+            setResult({id, rows: found, picks, skipped, unreadable});
         } catch (error) {
             toast.error(errorText(error, "Could not check the file"));
         } finally {
@@ -189,7 +195,7 @@ const Import = () => {
                                 <div className="grid sm:grid-cols-2 gap-x-3">
                                     {COLUMNS.map(([key, label]) => (
                                         <Field key={key} label={label}>
-                                            <select value={columns[key]} className="field w-full"
+                                            <select value={columns[key]} className="field w-full" disabled={busy}
                                                     onChange={(e) => { setColumns({...columns, [key]: Number(e.target.value)}); setResult(null); }}>
                                                 <option value={-1}>None</option>
                                                 {file.header.map((name, i) => <option key={i} value={i}>{name.trim() || `Column ${i + 1}`}</option>)}
@@ -197,9 +203,9 @@ const Import = () => {
                                         </Field>
                                     ))}
                                 </div>
-                                {columns.credit < 0 && (
+                                {columns.credit < 0 && columns.mark < 0 && (
                                     <label className="flex items-center gap-2 mb-3 text-sm">
-                                        <input type="checkbox" checked={columns.flip} className="w-5 h-5 shrink-0 accent-[#1D4E89]"
+                                        <input type="checkbox" checked={columns.flip} disabled={busy} className="w-5 h-5 shrink-0 accent-[#1D4E89]"
                                                onChange={(e) => { setColumns({...columns, flip: e.target.checked}); setResult(null); }}/>
                                         Amounts without a minus are money spent (some card statements)
                                     </label>
@@ -215,6 +221,12 @@ const Import = () => {
                     <>
                         {result.skipped > 0 && <p className="text-sm text-gray-600">{result.skipped} lines without a date and an amount,
                             such as headings and totals, were left out.</p>}
+                        {result.unreadable.length > 0 && (
+                            <p role="alert" className="text-sm text-[#8A1C1C]">
+                                Not read, as they have more columns than the rest (often a comma in the description): lines{" "}
+                                {result.unreadable.slice(0, 20).join(", ")}{result.unreadable.length > 20 && " and more"}. Add these yourself.
+                            </p>
+                        )}
                         <Rows title="New" rows={group("NEW")} picks={result.picks} heads={setup.heads} onPick={onPick}/>
                         <Rows title="Unclear" note="These may already be in your passbook. Tick only the ones that are not."
                               rows={group("UNCLEAR")} picks={result.picks} heads={setup.heads} onPick={onPick}/>

@@ -51,7 +51,7 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
     const [date, setDate] = useState(day);
     const [saving, setSaving] = useState(false);
     const [message, setMessage] = useState("");
-    const [pasted, setPasted] = useState(null); // {referenceNo, merchant} of the message the fields came from
+    const [pasted, setPasted] = useState(null); // {amount, referenceNo, merchant} of the message the fields came from
 
     // Fills the fields for the person to check. Nothing is saved until Save.
     const read = async () => {
@@ -60,14 +60,15 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
             const {data} = await axiosConfig.post(API_ENDPOINTS.PARSE_MESSAGE, {text: message});
             const kind = data.type.toLowerCase();
             setType(kind);
-            if (data.amount) setAmount(String(data.amount));
-            if (data.merchant) setName(data.merchant);
-            if (data.date) setDate(data.date);
+            // what this message does not say is emptied, not left over from the last one
+            setAmount(data.amount ? String(data.amount) : "");
+            setName(data.merchant ?? "");
+            setDate(data.date ?? day);
             if (data.accountId) setSource(`${data.accountId}:${data.paymentMethodId ?? 0}`);
             setCategoryId(data.categoryId ?? undefined);
-            setPasted({referenceNo: data.referenceNo, merchant: data.merchant});
+            setPasted({amount: data.amount, referenceNo: data.referenceNo, merchant: data.merchant});
             setMessage("");
-            if (data.alreadySaved) toast.error("This payment is already in your passbook");
+            if (data.alreadySaved) toast.error("An entry with this reference number is already in your passbook");
             else if (!data.amount) toast.error("No amount found. Fill it in yourself");
         } catch (error) {
             toast.error(errorText(error, "Could not read the message"));
@@ -91,6 +92,8 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
         if (moving && (!to || to === picked.accountId)) return toast.error("Pick two different accounts");
         if (!moving && !heads.some((c) => c.id === categoryId)) return toast.error("Pick a category");
         setSaving(true);
+        // another amount is another payment: it does not get the message's number or shop
+        const own = pasted && (!pasted.amount || Number(plain) === pasted.amount) ? pasted : null;
         // The date is sent only when it says something: a new entry of today is "now", and an old one keeps its time.
         const changed = date && date !== day;
         await onSave({
@@ -101,8 +104,8 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
             paymentMethodId: picked.paymentMethodId,
             ...(moving ? {toAccountId: to} : {categoryId}),
             ...(changed && {date: entry ? `${date}T${entry.date.split("T")[1] || "00:00:00"}` : date}),
-            ...(pasted?.referenceNo && {referenceNo: pasted.referenceNo}),
-            ...(pasted?.merchant && !moving && {merchant: pasted.merchant}),
+            ...(own?.referenceNo && {referenceNo: own.referenceNo}),
+            ...(own?.merchant && !moving && {merchant: own.merchant}),
         });
         setSaving(false);
     };
@@ -121,6 +124,14 @@ const Slip = ({accounts, categories, entry, startType = "expense", startAccount,
                             className="underline text-purple-700 text-sm cursor-pointer py-1 disabled:opacity-50">
                         Fill the slip from it
                     </button>
+                    {pasted && (
+                        <p className="text-sm text-gray-600" aria-live="polite">
+                            Filled from a message{pasted.referenceNo && `, reference ${pasted.referenceNo}`}.{" "}
+                            <button type="button" className="underline text-purple-700 cursor-pointer" onClick={() => setPasted(null)}>
+                                Forget it
+                            </button>
+                        </p>
+                    )}
                 </div>
             )}
             {/* without categories, as on the Accounts page, only a transfer can be written */}

@@ -11,6 +11,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.dao.OptimisticLockingFailureException;
 import java.io.ByteArrayInputStream;
 import java.time.Duration;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import in.lakshayajain.moneymanager.service.EmailService;
@@ -1618,6 +1620,11 @@ class ApiTest {
                 + ",\"accountId\":" + bank + ",\"referenceNo\":\"635712345678\",\"merchant\":\"Swiggy\"}";
         assertEquals(201, call("POST", "/transactions", token, entry).status());
         assertEquals(400, call("POST", "/transactions", token, entry).status());
+        // the same number padded with zeros is the same payment; a refund under it is not
+        assertEquals(400, call("POST", "/transactions", token, entry.replace("\"635712345678", "\"0000635712345678")).status());
+        long earning = category(token, "INCOME", "Refunds");
+        assertEquals(201, call("POST", "/transactions", token, entry.replace("\"expense\"", "\"income\"")
+                .replace("\"categoryId\":" + spending, "\"categoryId\":" + earning)).status());
         JsonNode again = call("POST", "/messages/parse", token, pasted).body();
         assertTrue(again.get("alreadySaved").asBoolean());
         assertEquals(spending, again.get("categoryId").asLong()); // the shop's category is remembered
@@ -1672,6 +1679,58 @@ class ApiTest {
         assertEquals(400, call("POST", "/imports/" + id + "/confirm", token, picked).status());
         assertEquals(400, call("POST", "/imports", token, start).status()); // the same file again
         assertEquals(before + 1, entriesOf(token));
+    }
+
+    @Test
+    void aNumberAloneNeitherHidesARowNorCountsItTwice() throws Exception {
+        String token = user();
+        long spending = category(token, "EXPENSE", "Statement things");
+        long cash = cash(token);
+        long bank = openAccount(token, "{\"name\":\"Bank\",\"type\":\"BANK\"}");
+        LocalDate day = LocalDate.now(clock).minusDays(10);
+        expense(token, spending, "500", day.toString(), ",\"referenceNo\":\"635712345678\"");
+        transfer(token, cash, bank, "250", "");
+        long id = startImport(token, cash, "b");
+        String row = "{\"line\":%d,\"date\":\"" + day + "\",\"amount\":%s,\"referenceNo\":\"%s\"}";
+        assertEquals(204, call("POST", "/imports/" + id + "/rows", token, "{\"rows\":["
+                + row.formatted(1, "-500", "0000635712345678") + "," // padded, the same payment
+                + row.formatted(2, "-5.90", "635712345678") + "," // its fee
+                + row.formatted(3, "500", "635712345678") + "," // its reversal
+                + row.formatted(4, "-500", "999999999999") + "]}").status()); // another number, same money
+
+        JsonNode found = call("GET", "/imports/" + id, token, null).body();
+        assertEquals("MATCHED", found.get(0).get("status").asString());
+        assertEquals("UNCLEAR", found.get(1).get("status").asString());
+        assertEquals("UNCLEAR", found.get(2).get("status").asString());
+        assertEquals("NEW", found.get(3).get("status").asString()); // the one entry of 500 is taken
+        String picked = "{\"rows\":[{\"id\":" + found.get(1).get("id").asLong() + ",\"categoryId\":" + spending + "}]}";
+        assertEquals(1, call("POST", "/imports/" + id + "/confirm", token, picked).body().get("added").asInt());
+
+        // the same money on the same day under another number is for the person to judge
+        long next = startImport(token, cash, "c");
+        assertEquals(204, call("POST", "/imports/" + next + "/rows", token,
+                "{\"rows\":[" + row.formatted(1, "-500", "888888888888") + "]}").status());
+        assertEquals("UNCLEAR", call("GET", "/imports/" + next, token, null).body().get(0).get("status").asString());
+        assertEquals(400, call("POST", "/imports/" + next + "/rows", token,
+                "{\"rows\":[{\"line\":2,\"date\":\"+999999999-01-01\",\"amount\":-1}]}").status());
+    }
+
+    @Test
+    void aFileWithMoreRowsThanOneConfirmationCanAddIsRefused() throws Exception {
+        String token = user();
+        long id = startImport(token, cash(token), "d");
+        for (int from = 0; from <= 1000; from += 100) {
+            int start = from;
+            String rows = IntStream.range(start, Math.min(start + 100, 1001))
+                    .mapToObj(i -> "{\"line\":" + i + ",\"date\":\"" + LocalDate.now(clock) + "\",\"amount\":-1}")
+                    .collect(Collectors.joining(",", "{\"rows\":[", "]}"));
+            assertEquals(start < 1000 ? 204 : 400, call("POST", "/imports/" + id + "/rows", token, rows).status());
+        }
+    }
+
+    private long startImport(String token, long account, String hash) throws Exception {
+        return call("POST", "/imports", token, "{\"accountId\":" + account + ",\"fileHash\":\"" + hash.repeat(64) + "\"}")
+                .body().get("id").asLong();
     }
 
     @Test

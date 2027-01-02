@@ -56,6 +56,11 @@ public class AccountService {
         accounts.lock(me.getId(), List.of(from.getId(), to.getId()));
     }
 
+    /** Holds the row until the work that reads its entries is saved. */
+    public void hold(ProfileEntity me, Long accountId) {
+        accounts.lock(me.getId(), List.of(accountId));
+    }
+
     /** Every account makes sense only with cash to start from. */
     public void createFirst(ProfileEntity profile) {
         if (!accounts.existsByProfileId(profile.getId())) {

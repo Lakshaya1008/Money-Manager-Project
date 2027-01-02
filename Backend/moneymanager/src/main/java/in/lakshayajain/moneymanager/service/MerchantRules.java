@@ -36,6 +36,15 @@ public class MerchantRules {
         return found.isEmpty() ? null : found.getFirst();
     }
 
+    /** The category of the longest remembered shop named somewhere in a statement's line; null if none. */
+    public Long categoryIn(Long profileId, String description) {
+        List<Long> found = jdbc.queryForList(
+                "SELECT category_id FROM merchant_rules WHERE profile_id = ? AND category_id IS NOT NULL"
+                        + " AND length(merchant) >= 3 AND position(merchant in ?) > 0 ORDER BY length(merchant) DESC LIMIT 1",
+                Long.class, profileId, description.toUpperCase(Locale.ROOT));
+        return found.isEmpty() ? null : found.getFirst();
+    }
+
     public void notASubscription(Long profileId, String merchant) {
         jdbc.update("""
                 INSERT INTO merchant_rules (profile_id, merchant, not_subscription) VALUES (?, ?, TRUE)
