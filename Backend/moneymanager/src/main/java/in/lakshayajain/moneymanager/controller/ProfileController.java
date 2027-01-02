@@ -2,6 +2,7 @@ package in.lakshayajain.moneymanager.controller;
 
 import in.lakshayajain.moneymanager.security.Captcha;
 import in.lakshayajain.moneymanager.security.ClientIp;
+import in.lakshayajain.moneymanager.security.RefreshTokens;
 import in.lakshayajain.moneymanager.dto.AuthDTO;
 import in.lakshayajain.moneymanager.dto.ProfileDTO;
 import in.lakshayajain.moneymanager.exception.ResourceNotFoundException;
@@ -10,10 +11,13 @@ import in.lakshayajain.moneymanager.dto.RegisterRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -21,6 +25,8 @@ import java.util.Map;
 @RestController
 @RequiredArgsConstructor
 public class ProfileController {
+
+    private static final String COOKIE = "refresh";
 
     private final ProfileService profileService;
     private final ClientIp clientIp;
@@ -51,8 +57,38 @@ public class ProfileController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@RequestBody AuthDTO authDTO, HttpServletRequest request) {
-        return ResponseEntity.ok(profileService.authenticateAndGenerateToken(authDTO, clientIp.of(request)));
+    public ResponseEntity<Map<String, Object>> login(@RequestBody AuthDTO authDTO,
+                                                     @CookieValue(name = COOKIE, defaultValue = "") String old,
+                                                     HttpServletRequest request) {
+        ProfileService.Session session = profileService.authenticateAndGenerateToken(authDTO, clientIp.of(request));
+        profileService.signOut(old); // the sign-in this browser had before is over
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie(session.refreshToken(), RefreshTokens.LIFE, request))
+                .body(session.body());
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<Map<String, Object>> refresh(@CookieValue(name = COOKIE, defaultValue = "") String token,
+                                                       HttpServletRequest request) {
+        ProfileService.Session session = profileService.refresh(token);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie(session.refreshToken(), RefreshTokens.LIFE, request))
+                .body(session.body());
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@CookieValue(name = COOKIE, defaultValue = "") String token,
+                                       HttpServletRequest request) {
+        profileService.signOut(token);
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO, request))
+                .build();
+    }
+
+    // SameSite=Strict: only pages of this site send it, so no other site can renew or end a sign-in.
+    private static String cookie(String value, Duration life, HttpServletRequest request) {
+        return ResponseCookie.from(COOKIE, value).httpOnly(true).secure(true).sameSite("Strict")
+                .path(request.getContextPath()).maxAge(life).build().toString();
     }
 
     @GetMapping("/profile")
@@ -61,7 +97,7 @@ public class ProfileController {
     }
 
     @PutMapping("/profile")
-    public ResponseEntity<ProfileDTO> updateProfile(@RequestBody ProfileDTO profileDTO) {
+    public ResponseEntity<ProfileDTO> updateProfile(@Valid @RequestBody ProfileDTO profileDTO) {
         return ResponseEntity.ok(profileService.updateProfile(profileDTO));
     }
 
@@ -71,13 +107,16 @@ public class ProfileController {
     }
 
     @PutMapping("/profile/change-password")
-    public ResponseEntity<Map<String, Object>> changePassword(@RequestBody Map<String, String> body) {
-        String token = profileService.changePassword(body.get("oldPassword"), body.get("newPassword"));
+    public ResponseEntity<Map<String, Object>> changePassword(@RequestBody Map<String, String> body,
+                                                              HttpServletRequest request) {
+        ProfileService.Session session = profileService.changePassword(body.get("oldPassword"), body.get("newPassword"));
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("timestamp", LocalDateTime.now().toString());
         response.put("message", "Password changed successfully");
-        response.put("token", token);
-        return ResponseEntity.ok(response);
+        response.put("token", session.body().get("token"));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie(session.refreshToken(), RefreshTokens.LIFE, request))
+                .body(response);
     }
 
     @PostMapping("/forgot-password")

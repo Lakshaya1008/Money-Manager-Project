@@ -9,6 +9,7 @@ import {API_ENDPOINTS} from "../util/apiEndpoints.js";
 import {AppContext} from "../context/AppContext.jsx";
 import {LoaderCircle} from "lucide-react";
 import Turnstile from "../components/Turnstile.jsx";
+import {sessionRanOut} from "../util/session.js";
 
 const Login = () => {
     const [email, setEmail] = useState("");
@@ -18,6 +19,7 @@ const Login = () => {
     const [needsActivation, setNeedsActivation] = useState(false);
     const [captcha, setCaptcha] = useState("");
     const [attempt, setAttempt] = useState(0); // a new captcha box for every send
+    const [ranOut] = useState(sessionRanOut);
     const {login} = useContext(AppContext);
     const navigate = useNavigate();
 
@@ -45,16 +47,19 @@ const Login = () => {
         setEmail(submittedEmail); // the resend button needs it even when the browser autofilled the box
 
         try {
-            const response = await axiosConfig.post(API_ENDPOINTS.LOGIN, {
-                email: submittedEmail.toLowerCase().trim(),
-                password: submittedPassword,
+            // Under the renewal lock: an earlier sign-out still on its way must not end this sign-in's cookie.
+            await navigator.locks.request("renew", async () => {
+                const response = await axiosConfig.post(API_ENDPOINTS.LOGIN, {
+                    email: submittedEmail.toLowerCase().trim(),
+                    password: submittedPassword,
+                });
+                // Backend returns flat object: {token, id, fullName, email, profileImageUrl, ...}
+                const {token, ...userData} = response.data;
+                if (token) {
+                    login(userData, token);
+                    navigate("/dashboard");
+                }
             });
-            // Backend returns flat object: {token, id, fullName, email, profileImageUrl, ...}
-            const {token, ...userData} = response.data;
-            if (token) {
-                login(userData, token);
-                navigate("/dashboard");
-            }
         } catch (error) {
             // the server does not say whether the account is just not activated yet, so offer the link either way
             setNeedsActivation(error.response?.status === 401);
@@ -82,6 +87,12 @@ const Login = () => {
                         <p className="text-sm text-slate-700 text-center mb-8">
                             Open your passbook
                         </p>
+
+                        {ranOut && (
+                            <p role="status" className="text-sm text-center bg-purple-50 p-2 rounded mb-4">
+                                Your sign-in has ended. Please sign in again.
+                            </p>
+                        )}
 
                         <form onSubmit={handleSubmit} className="space-y-4">
                             <Input

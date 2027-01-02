@@ -45,7 +45,7 @@ const Category = () => {
     }, []);
 
     const handleAddCategory = async (category) => {
-        const {name, type, icon} = category;
+        const {name, type, icon, monthlyLimit} = category;
 
         if (!name.trim()) {
             toast.error("Category name is required");
@@ -62,7 +62,7 @@ const Category = () => {
         }
 
         try {
-            const response = await axiosConfig.post(API_ENDPOINTS.ADD_CATEGORY, {name, type, icon});
+            const response = await axiosConfig.post(API_ENDPOINTS.ADD_CATEGORY, {name, type, icon, monthlyLimit});
             if (response.status === 201) {
                 toast.success("Category added successfully");
                 readAgain();
@@ -80,7 +80,7 @@ const Category = () => {
     }
 
     const handleUpdateCategory = async (updatedCategory) => {
-        const {id, name, icon} = updatedCategory;
+        const {id, name, icon, monthlyLimit} = updatedCategory;
         if (!name.trim()) {
             toast.error("Category name is required");
             return;
@@ -92,7 +92,7 @@ const Category = () => {
         }
 
         try {
-            await axiosConfig.put(API_ENDPOINTS.UPDATE_CATEGORY(id), {name, icon});
+            await axiosConfig.put(API_ENDPOINTS.UPDATE_CATEGORY(id), {name, icon, monthlyLimit});
             setOpenEditCategoryModal(false);
             setSelectedCategory(null);
             toast.success("Category updated successfully");
