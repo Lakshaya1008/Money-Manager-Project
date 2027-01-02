@@ -194,14 +194,14 @@ assert.equal(broughtForward([...newest].reverse(), ledger, 0, "asc"), 100);
 assert.equal(broughtForward(newest.slice(0, 1), ledger, 0, "desc"), 150);
 // more than usual: over the 3 month average by more than 30% and by ₹500 or more, with 2 months of history
 const spend = (date, amount, categoryId = 1, type = "expense") => ({type, date, amount, categoryId, categoryName: "Food"});
-const usual = [spend("2026-10-05", 4000), spend("2026-11-05", 4000), spend("2026-12-05", 4000)];
-const unusual = (now, past = usual) => unusualSpending([...past, spend("2027-01-03", now)], "2027-01");
+const threeMonths = [spend("2026-10-05", 4000), spend("2026-11-05", 4000), spend("2026-12-05", 4000)];
+const unusual = (now, past = threeMonths) => unusualSpending([...past, spend("2027-01-03", now)], "2027-01");
 assert.deepEqual(unusual(6200), [{id: 1, name: "Food", now: 6200, usual: 4000}]);
 assert.deepEqual(unusual(5200), []); // exactly 30% over
-assert.deepEqual(unusual(6200, usual.slice(0, 1)), []); // one month of history
-assert.equal(unusual(6200, usual.slice(0, 2)).length, 1);
-assert.deepEqual(unusual(900, [spend("2026-11-05", 600), spend("2026-12-05", 600)]), []); // under ₹500 over
-assert.deepEqual(unusualSpending([...usual, spend("2027-01-03", 9000, 1, "transfer")], "2027-01"), []);
+assert.deepEqual(unusual(6200, threeMonths.slice(0, 1)), []); // one month of history
+assert.equal(unusual(6200, threeMonths.slice(0, 2)).length, 1);
+assert.deepEqual(unusual(899, [spend("2026-11-05", 600), spend("2026-12-05", 600)]), []); // ₹499 over the average of 400
+assert.deepEqual(unusualSpending([...threeMonths, spend("2027-01-03", 9000, 1, "transfer")], "2027-01"), []);
 
 console.log("passbook check ok");
 
