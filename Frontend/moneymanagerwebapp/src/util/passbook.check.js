@@ -1,6 +1,6 @@
 // Run: node src/util/passbook.check.js
 import assert from "node:assert/strict";
-import {broughtForward, NEW_OTHER, accountNumber, keyFor, sources, allEntries, chooseHead, columnsFit, guessCategory, moneyColumns, monthTotals,
+import {broughtForward, unusualSpending, NEW_OTHER, accountNumber, keyFor, sources, allEntries, chooseHead, columnsFit, guessCategory, moneyColumns, monthTotals,
     openingOf, parseLine, passbookRows, sameEntry, shiftMonth, spendingByHead, statementRows, unbalanced } from "./passbook.js";
 import { deletesSettled, hiddenKeys, hide, sendDelete, unhide, watchHidden } from "./deletes.js";
 
@@ -192,6 +192,17 @@ const newest = passbookRows([{id: 1, type: "income", accountId: 1, amount: 50, d
 assert.equal(broughtForward(newest, ledger, 0, "desc"), 100);
 assert.equal(broughtForward([...newest].reverse(), ledger, 0, "asc"), 100);
 assert.equal(broughtForward(newest.slice(0, 1), ledger, 0, "desc"), 150);
+// more than usual: over the 3 month average by more than 30% and by ₹500 or more, with 2 months of history
+const spend = (date, amount, categoryId = 1, type = "expense") => ({type, date, amount, categoryId, categoryName: "Food"});
+const usual = [spend("2026-10-05", 4000), spend("2026-11-05", 4000), spend("2026-12-05", 4000)];
+const unusual = (now, past = usual) => unusualSpending([...past, spend("2027-01-03", now)], "2027-01");
+assert.deepEqual(unusual(6200), [{id: 1, name: "Food", now: 6200, usual: 4000}]);
+assert.deepEqual(unusual(5200), []); // exactly 30% over
+assert.deepEqual(unusual(6200, usual.slice(0, 1)), []); // one month of history
+assert.equal(unusual(6200, usual.slice(0, 2)).length, 1);
+assert.deepEqual(unusual(900, [spend("2026-11-05", 600), spend("2026-12-05", 600)]), []); // under ₹500 over
+assert.deepEqual(unusualSpending([...usual, spend("2027-01-03", 9000, 1, "transfer")], "2027-01"), []);
+
 console.log("passbook check ok");
 
 // a transfer says where it went, and is money in on the receiving account's tab

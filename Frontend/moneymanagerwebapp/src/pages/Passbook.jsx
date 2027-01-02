@@ -6,7 +6,7 @@ import Modal from "../components/Modal.jsx";
 import Book from "../components/Book.jsx";
 import PageTurn from "../components/PageTurn.jsx";
 import SaveStamp from "../components/SaveStamp.jsx";
-import {Budgets, Charts, Totals} from "../components/Summary.jsx";
+import {Budgets, Charts, Totals, Unusual} from "../components/Summary.jsx";
 import SafeToSpend from "../components/SafeToSpend.jsx";
 import Slip from "../components/Slip.jsx";
 import axiosConfig, {renew} from "../util/axiosConfig.jsx";
@@ -204,6 +204,7 @@ const Passbook = () => {
                     <SafeToSpend entries={data.entries} deleted={hidden} />
                     <Totals rows={shown} balance={shown[0]?.balance ?? openingOf(data.accounts, tab)} />
                     <Budgets rows={all} heads={data.categories.expense} />
+                    <Unusual rows={all} />
                     <a href="#charts" className="inline-block py-2 text-sm underline text-purple-700 min-[1400px]:hidden">Charts</a>
                 </div>}
                 <div className="min-w-0 min-[1400px]:col-start-1 min-[1400px]:row-start-1 min-[1400px]:row-span-2">

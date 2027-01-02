@@ -2,7 +2,7 @@ import {useState} from "react";
 import {ChevronLeft, ChevronRight} from "lucide-react";
 import CustomPieChart from "./CustomPieChart.jsx";
 import CustomLineChart from "./CustomLineChart.jsx";
-import {monthTotals, shiftMonth, spendingByHead, totalOf} from "../util/passbook.js";
+import {monthTotals, shiftMonth, spendingByHead, totalOf, unusualSpending} from "../util/passbook.js";
 import {formatMoney, prepareIncomeLineChartData, todayInputValue} from "../util/util.js";
 
 const COLORS = ["#1D4E89", "#8A1C1C", "#1F6B3A", "#b45309", "#4A7AAE", "#be185d", "#0f766e", "#6b7280"];
@@ -80,6 +80,23 @@ export const Budgets = ({rows, heads}) => {
                         </li>
                     );
                 })}
+            </ul>
+        </div>
+    );
+};
+
+export const Unusual = ({rows}) => {
+    const heads = unusualSpending(rows, todayInputValue().slice(0, 7));
+    if (!heads.length) return null;
+    return (
+        <div className="panel tabular-nums">
+            <h2 className="panel-head text-sm">More than usual</h2>
+            <ul>
+                {heads.map((h) => (
+                    <li key={h.id} className="px-4 py-2 text-sm border-b last:border-b-0 border-[#C9D8E6]">
+                        <span className="font-semibold">{h.name}</span> ₹{formatMoney(h.now)} this month, usually ₹{formatMoney(h.usual)}
+                    </li>
+                ))}
             </ul>
         </div>
     );

@@ -137,6 +137,25 @@ export function monthTotals(rows, month) {
     return { income: paise.income / 100, expense: paise.expense / 100 };
 }
 
+// Heads whose spending this month is over their 3 month average by more than 30% and by ₹500 or more, and
+// which were used in at least 2 of those months. Added in paise.
+export function unusualSpending(entries, month) {
+    const before = [1, 2, 3].map((n) => shiftMonth(month, -n));
+    const heads = new Map();
+    for (const e of entries) {
+        const at = e.date.slice(0, 7), i = before.indexOf(at);
+        if (e.type !== "expense" || (at !== month && i < 0)) continue;
+        const h = heads.get(e.categoryId) ?? {id: e.categoryId, name: e.categoryName, now: 0, past: [0, 0, 0]};
+        if (at === month) h.now += Math.round(e.amount * 100);
+        else h.past[i] += Math.round(e.amount * 100);
+        heads.set(e.categoryId, h);
+    }
+    return [...heads.values()]
+        .filter((h) => h.past.filter(Boolean).length >= 2)
+        .map((h) => ({id: h.id, name: h.name, now: h.now / 100, usual: Math.round((h.past[0] + h.past[1] + h.past[2]) / 3) / 100}))
+        .filter((h) => h.now > h.usual * 1.3 && h.now - h.usual >= 500);
+}
+
 // What an entry did to the money in the accounts shown.
 export const effect = (t, shown) =>
     (shown.has(t.accountId) ? (t.type === "income" ? t.amount : -t.amount) : 0)
