@@ -1,7 +1,7 @@
 import {useState} from "react";
 import {LoaderCircle} from "lucide-react";
 
-const DeleteAlert = ({content, onDelete}) => {
+const DeleteAlert = ({content, onDelete, action = "Delete", working = "Deleting..."}) => {
     const [loading, setLoading] = useState(false);
     const handleDelete = async () => {
         setLoading(true);
@@ -24,12 +24,10 @@ const DeleteAlert = ({content, onDelete}) => {
                         <>
                             {/* Fixed: was "animated-spin" — correct Tailwind class is "animate-spin" */}
                             <LoaderCircle className="h-4 w-4 animate-spin" />
-                            Deleting...
+                            {working}
                         </>
                     ): (
-                        <>
-                            Delete
-                        </>
+                        action
                     )}
                 </button>
             </div>

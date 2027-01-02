@@ -107,6 +107,8 @@ public class JwtRequestFilter extends OncePerRequestFilter {
                 path.equals("/register") ||
                 path.startsWith("/activate") ||
                 path.equals("/login") ||
+                path.equals("/refresh") ||
+                path.equals("/logout") ||
                 path.equals("/forgot-password") ||
                 path.equals("/resend-activation") ||
                 path.equals("/unsubscribe") ||

@@ -5,6 +5,7 @@ import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -52,7 +53,21 @@ public class ProfileEntity {
 
     @Builder.Default
     @Column(name = "emails_enabled", nullable = false)
-    private boolean emailsEnabled = true;
+    private boolean remindersEnabled = true;
+
+    @Builder.Default
+    @Column(name = "reports_enabled", nullable = false)
+    private boolean reportsEnabled = true;
+
+    /** False only for a new account that has not yet answered which emails it wants. */
+    @Builder.Default
+    @Column(name = "emails_asked", nullable = false)
+    private boolean emailsAsked = true;
+
+    /** Day of the month pay arrives, if told. */
+    private Integer payday;
+
+    private BigDecimal monthlySavingsTarget;
 
     @Column(name = "activation_token")
     private String activationToken;

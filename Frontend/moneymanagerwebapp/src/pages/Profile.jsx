@@ -8,12 +8,40 @@ import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
 import { LoaderCircle, User, Lock } from "lucide-react";
 import { useNavigate } from "react-router";
+import PropTypes from "prop-types";
 import Logo from "../components/Logo.jsx";
 import PageTurn from "../components/PageTurn.jsx";
 import { accountNumber } from "../util/passbook.js";
 import ProfilePhotoSelector from "../components/ProfilePhotoSelector.jsx";
 import uploadProfileImage from "../util/uploadProfileImage.js";
 import { formatDate } from "../util/util.js";
+import { EMAIL_CHOICES } from "../util/emailChoices.js";
+import { Field, Save, useSubmit } from "../components/Form.jsx";
+
+const PaydayForm = ({ user, onSave }) => {
+    // only what was changed is sent, so a box that opened empty before the profile arrived clears nothing
+    const [opened] = useState(() => [String(user?.payday || ""), String(user?.monthlySavingsTarget || "")]);
+    const [payday, setPayday] = useState(opened[0]);
+    const [savings, setSavings] = useState(opened[1]);
+    const [saving, submit] = useSubmit(() => onSave({
+        ...(payday !== opened[0] && { payday: Number(payday) }),
+        ...(savings !== opened[1] && { monthlySavingsTarget: Number(savings) }),
+    }));
+    return (
+        <form onSubmit={submit}>
+            <Field label="Payday: the day of the month your pay arrives">
+                <input type="number" min="1" max="31" step="1" value={payday} onChange={(e) => setPayday(e.target.value)}
+                       placeholder="Not set" className="field w-full" />
+            </Field>
+            <Field label="Savings to keep aside each month">
+                <input type="number" min="0" step="0.01" value={savings} onChange={(e) => setSavings(e.target.value)}
+                       placeholder="0.00" className="field w-full" />
+            </Field>
+            <Save saving={saving} />
+        </form>
+    );
+};
+PaydayForm.propTypes = { user: PropTypes.object, onSave: PropTypes.func.isRequired };
 
 const Profile = () => {
     useUser();
@@ -21,17 +49,27 @@ const Profile = () => {
     const navigate = useNavigate();
 
     const [emailsSaving, setEmailsSaving] = useState(false);
-    const handleToggleEmails = async (e) => {
-        const emailsEnabled = e.target.checked;
+    const handleToggleEmail = async (field, on) => {
         setEmailsSaving(true);
         try {
-            const response = await axiosConfig.put(API_ENDPOINTS.UPDATE_PROFILE, {emailsEnabled});
+            const response = await axiosConfig.put(API_ENDPOINTS.UPDATE_PROFILE, {[field]: on});
             updateUser({ ...user, ...response.data });
-            toast.success(emailsEnabled ? "Emails turned on" : "Emails turned off");
+            toast.success(on ? "Emails turned on" : "Emails turned off");
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to save");
         } finally {
             setEmailsSaving(false);
+        }
+    };
+
+    const savePayday = async (body) => {
+        try {
+            const response = await axiosConfig.put(API_ENDPOINTS.UPDATE_PROFILE, body);
+            updateUser({ ...user, ...response.data });
+            toast.success("Saved");
+            closeModal();
+        } catch (error) {
+            toast.error(error.response?.data?.message || "Failed to save");
         }
     };
 
@@ -41,7 +79,7 @@ const Profile = () => {
             .catch(() => {});
     }, [updateUser]);
 
-    const [modal, setModal] = useState(null); // null | "photo" | "name" | "password"
+    const [modal, setModal] = useState(null); // null | "photo" | "name" | "password" | "payday"
     const closeModal = () => setModal(null);
 
     // ── Photo ──────────────────────────────────────────────────────────────
@@ -122,13 +160,17 @@ const Profile = () => {
         if (newPassword !== confirmPassword) { toast.error("Passwords do not match"); return; }
         setPasswordLoading(true);
         try {
-            const response = await axiosConfig.put(API_ENDPOINTS.CHANGE_PASSWORD, { oldPassword, newPassword });
-            if (response.status === 200 && JSON.parse(localStorage.getItem("user") || "null")?.id === user.id) {
-                // Other devices are signed out; this one continues with the new token.
-                login(user, response.data.token);
-                toast.success("Password changed successfully");
-                closeModal();
-            }
+            await axiosConfig.get(API_ENDPOINTS.GET_USER_INFO); // renews a run-out token now, before the lock
+            // Under the renewal lock: a renewal must not cross the change that ends the other sign-ins.
+            await navigator.locks.request("renew", async () => {
+                const response = await axiosConfig.put(API_ENDPOINTS.CHANGE_PASSWORD, {oldPassword, newPassword}, {inLock: true});
+                if (response.status === 200 && JSON.parse(localStorage.getItem("user") || "null")?.id === user.id) {
+                    // Other devices are signed out; this one continues with the new token.
+                    login(user, response.data.token);
+                    toast.success("Password changed successfully");
+                    closeModal();
+                }
+            });
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to change password");
         } finally {
@@ -177,21 +219,31 @@ const Profile = () => {
                         <h2 className="panel-head">Settings</h2>
                         {[["Name", "How it shows in your passbook", "Edit name", openNameModal],
                             ["Password", "Changing it signs out your other devices", "Change password", openPasswordModal],
+                            ["Payday and savings", user?.payday ? `Pay arrives on day ${user.payday}` : "Needed for safe to spend", "Set", () => setModal("payday")],
                             ["Sign out", "Of this device", "Sign out", () => { clearUser(); navigate("/login"); }]].map(([title, note, action, run]) => (
                             <div key={title} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 border-b border-[#C9D8E6]">
                                 <div><p className="font-semibold">{title}</p><p className="text-sm text-gray-600">{note}</p></div>
                                 <button onClick={run} className="press border border-purple-600 text-purple-700 rounded px-4 py-2 text-sm font-semibold cursor-pointer">{action}</button>
                             </div>
                         ))}
-                        <label className="flex items-center justify-between gap-3 px-4 py-4 cursor-pointer">
-                            <span><span className="block font-semibold">Daily reminder and report emails</span>
-                                <span className="block text-sm text-gray-600">Not getting them? Turn this off and on again.</span></span>
-                            <input type="checkbox" className="w-5 h-5 accent-[#1D4E89] shrink-0" checked={user?.emailsEnabled !== false}
-                                   onChange={handleToggleEmails} disabled={emailsSaving} />
-                        </label>
+                        {EMAIL_CHOICES.map(([field, title, note]) => (
+                            <label key={field} className="flex items-center justify-between gap-3 px-4 py-4 border-b last:border-b-0 border-[#C9D8E6] cursor-pointer">
+                                <span><span className="block font-semibold">{title}</span>
+                                    <span className="block text-sm text-gray-600">{note}</span></span>
+                                <input type="checkbox" className="w-5 h-5 accent-[#1D4E89] shrink-0" checked={user?.[field] === true}
+                                       onChange={(e) => handleToggleEmail(field, e.target.checked)} disabled={emailsSaving} />
+                            </label>
+                        ))}
+                        <p className="px-4 py-3 text-sm text-gray-600">Not getting an email you turned on? Turn it off and on again.</p>
                     </section>
                 </div>
             </div>
+
+            {modal === "payday" && (
+                <Modal isOpen title="Payday and savings" onClose={closeModal}>
+                    <PaydayForm user={user} onSave={savePayday} />
+                </Modal>
+            )}
 
             {/* Modal: Change photo */}
             {modal === "photo" && (

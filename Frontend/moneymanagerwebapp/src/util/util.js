@@ -70,3 +70,6 @@ export const prepareIncomeLineChartData = (data = []) => {
 
     return chartData;
 };
+
+// the server's own words when it says why, else ours
+export const errorText = (error, fallback) => error.response?.data?.message || fallback;
