@@ -9,7 +9,8 @@ import java.time.LocalDateTime;
 @Data
 public class FilterDTO {
 
-    private String type;
+    private String type; // income, expense or transfer; empty for all
+    private Long accountId;
 
     @JsonDeserialize(using = FlexibleLocalDateTimeDeserializer.class)
     private LocalDateTime startDate;

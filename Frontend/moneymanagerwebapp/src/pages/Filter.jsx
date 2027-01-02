@@ -2,73 +2,60 @@ import Dashboard from "../components/Dashboard.jsx";
 import { useUser } from "../hooks/useUser.jsx";
 import { Download, Mail, Search } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Link } from "react-router";
 import axiosConfig from "../util/axiosConfig.jsx";
 import { API_ENDPOINTS } from "../util/apiEndpoints.js";
 import toast from "react-hot-toast";
 import { formatDate, formatMoney } from "../util/util.js";
-import { passbookRows, statementRows } from "../util/passbook.js";
+import { passbookRows, statementRows, totalOf as sum } from "../util/passbook.js";
 import { readEntries } from "../util/passbookStore.js";
 import { hiddenKeys, watchHidden } from "../util/deletes.js";
 import Book from "../components/Book.jsx";
+import Calendar from "../components/Calendar.jsx";
 import { saveReport } from "../util/saveReport.js";
 
-const sum = (list) => list.reduce((paise, t) => paise + Math.round(t.amount * 100), 0) / 100;
-
 // The full report's dates as the server reads them: whole days.
-const fullReport = ({ startDate, endDate, keyword }) => ({
+const fullReport = ({ startDate, endDate, keyword, account }) => ({
+    ...(account && { accountId: account }),
     ...(startDate && { startDate: `${startDate}T00:00:00` }),
     ...(endDate && { endDate: `${endDate}T23:59:59` }),
     ...(keyword && { keyword }),
 });
 
+// what the page opens on
+const FIRST = {type: "income", keyword: "", sortField: "date", sortOrder: "desc"};
+const PAGE_SIZE = 100;
+const financialYear = (start) => [new Date(start, 3, 1), new Date(start + 1, 2, 31)];
+
 const Filter = () => {
     useUser();
     const [type, setType] = useState("income");
-    const [applied, setApplied] = useState({type: "income"});
-    const [hasMore, setHasMore] = useState(false);
+    const [account, setAccount] = useState(0); // 0 for all
+    const [applied, setApplied] = useState(FIRST);
+    const [limit, setLimit] = useState(PAGE_SIZE); // how many of the results are on screen
     const [startDate, setStartDate] = useState("");
     const [endDate, setEndDate] = useState("");
     const [keyword, setKeyword] = useState("");
     const [sortField, setSortField] = useState("date");
     const [sortOrder, setSortOrder] = useState("desc");
-    const [transactions, setTransactions] = useState([]);
-    const [book, setBook] = useState(null); // {incomes, expenses}, read for "All entries"
+    const [book, setBook] = useState(null); // {entries, accounts}
     const hidden = useSyncExternalStore(watchHidden, hiddenKeys); // entries deleted or about to be
     const [loading, setLoading] = useState(false);
     const [saved, setSaved] = useState({}); // which download button -> what it says
     const [mail, setMail] = useState({}); // report kind -> what its email button says
     const sending = Object.values(mail).includes("Sending…");
 
-    const PAGE_SIZE = 100;
-
-    // All entries are read at once: each row's balance needs everything before it.
-    const loadAll = async (filters) => {
+    // Everything is read at once: each row's balance needs all that came before it.
+    const show = async (filters) => {
         if (filters.startDate && filters.endDate && filters.startDate > filters.endDate) {
             toast.error("Start date cannot be after end date");
             return;
         }
         setLoading(true);
         try {
-            const [incomes, expenses] = await Promise.all([readEntries("income"), readEntries("expense")]);
-            setBook({incomes, expenses});
-            setTransactions([]);
-            setHasMore(false);
+            setBook(await readEntries());
             setApplied(filters);
-        } catch (error) {
-            toast.error(error.response?.data?.message || "Failed to fetch transactions");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    // Page 0 starts a new search; later pages repeat the search that is on screen.
-    const loadPage = async (filters, page) => {
-        setLoading(true);
-        try {
-            const response = await axiosConfig.post(API_ENDPOINTS.APPLY_FILTERS, {...filters, page, size: PAGE_SIZE});
-            setTransactions((current) => page === 0 ? response.data : [...current, ...response.data]);
-            setHasMore(response.data.length === PAGE_SIZE);
-            setApplied(filters);
+            setLimit(PAGE_SIZE);
         } catch (error) {
             toast.error(error.response?.data?.message || "Failed to fetch transactions");
         } finally {
@@ -78,18 +65,17 @@ const Filter = () => {
 
     // The page opens on the latest income instead of an empty box.
     useEffect(() => {
-        loadPage({type: "income", keyword: "", sortField: "date", sortOrder: "desc"}, 0);
+        show(FIRST);
     }, []);
 
     const handleSearch = (e) => {
         e.preventDefault();
-        const filters = {type, keyword, sortField, sortOrder};
+        const filters = {type, keyword, sortField, sortOrder, ...(account && {account})};
         if (startDate) filters.startDate = startDate;
         if (endDate) filters.endDate = endDate;
         // the file named beside "Download these" belonged to the last list
         if (!downloading("shown")) setSaved((current) => ({...current, shown: ""}));
-        if (type === "all") loadAll(filters);
-        else loadPage(filters, 0);
+        show(filters);
     };
 
     // Day 0 of a month is the last day of the month before it.
@@ -97,6 +83,9 @@ const Filter = () => {
         ["This month", (y, m) => [new Date(y, m, 1), new Date(y, m + 1, 0)]],
         ["Last month", (y, m) => [new Date(y, m - 1, 1), new Date(y, m, 0)]],
         ["This year", (y) => [new Date(y, 0, 1), new Date(y, 11, 31)]],
+        // April to March
+        ["This financial year", (y, m) => financialYear(m < 3 ? y - 1 : y)],
+        ["Last financial year", (y, m) => financialYear(m < 3 ? y - 2 : y - 1)],
     ];
     // Reads today's date on each click, so a tab left open overnight still fills the right period.
     const setRange = (range) => {
@@ -151,14 +140,17 @@ const Filter = () => {
 
     const showAll = applied.type === "all";
     // Deleted entries are taken out before adding up, so each balance matches the passbook.
+    const rows = useMemo(() => (book
+        ? passbookRows(book.entries.filter((t) => !hidden.has(String(t.id))), book.accounts, applied.account)
+        : []), [book, hidden, applied.account]);
     const entries = useMemo(() => {
-        if (!showAll) return transactions.filter((t) => !hidden.has(`${applied.type}-${t.id}`));
-        if (!book) return [];
-        const here = (kind) => (e) => !hidden.has(`${kind}-${e.id}`);
-        return statementRows(passbookRows(book.incomes.filter(here("income")), book.expenses.filter(here("expense"))), applied);
-    }, [showAll, transactions, book, hidden, applied]);
+        const found = statementRows(rows, applied);
+        return applied.type === "all" ? found : found.filter((t) => t.type === applied.type);
+    }, [rows, applied]);
     const total = sum(entries);
-    const signed = (amount) => `${applied.type === "income" ? "+" : "-"}₹${formatMoney(amount)}`;
+    const onScreen = entries.slice(0, limit);
+    const SIGNS = {income: "+", expense: "-", transfer: ""};
+    const signed = (amount) => `${SIGNS[applied.type] ?? ""}₹${formatMoney(amount)}`;
     // The amount column is as wide as its longest figure, so none breaks or spills out. Names give up the room.
     // The print font's characters are all 0.6 of the font size wide.
     const longest = showAll ? 8 : entries.reduce((most, t) => Math.max(most, signed(t.amount).length), 8);
@@ -168,7 +160,8 @@ const Filter = () => {
     const handleDownloadFiltered = () => {
         // "All entries" is the full report, with the dates and search that are on screen.
         if (showAll) return downloadFull("shown", applied);
-        const params = {type: applied.type, sortField: applied.sortField, sortOrder: applied.sortOrder};
+        const params = {type: applied.type, sortField: applied.sortField, sortOrder: applied.sortOrder,
+            ...(applied.account && {accountId: applied.account})};
         if (applied.startDate) params.startDate = `${applied.startDate}T00:00:00`;
         if (applied.endDate) params.endDate = `${applied.endDate}T23:59:59`;
         if (applied.keyword) params.keyword = applied.keyword;
@@ -179,11 +172,12 @@ const Filter = () => {
     return (
         <Dashboard activeMenu="Filters">
             <div className="py-5 pb-10">
-                <h1 className="text-2xl font-semibold mb-4">Statements</h1>
+                <h1 className="text-2xl font-semibold">Statements</h1>
+                <p className="mb-4 text-sm"><Link to="/import" className="underline text-purple-700">Import a bank statement</Link></p>
                 <div className="flex flex-col gap-4">
                         <section className="panel">
                             <h2 className="panel-head">Find entries</h2>
-                            <form onSubmit={handleSearch} className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-[minmax(0,2fr)_repeat(5,minmax(0,1fr))] gap-3 p-4">
+                            <form onSubmit={handleSearch} className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-[minmax(0,2fr)_repeat(6,minmax(0,1fr))] gap-3 p-4">
                                 <div className="col-span-2 sm:col-span-1">
                                     <label htmlFor="keyword" className={label}>Search</label>
                                     <input value={keyword} id="keyword" placeholder="Name" className={field} onChange={e => setKeyword(e.target.value)} />
@@ -193,7 +187,15 @@ const Filter = () => {
                                     <select value={type} id="type" className={field} onChange={e => setType(e.target.value)}>
                                         <option value="income">Income</option>
                                         <option value="expense">Expense</option>
+                                        <option value="transfer">Transfers</option>
                                         <option value="all">All entries</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className={label} htmlFor="account">Account</label>
+                                    <select value={account} id="account" className={field} onChange={e => setAccount(Number(e.target.value))}>
+                                        <option value={0}>All accounts</option>
+                                        {book?.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                                     </select>
                                 </div>
                                 <div>
@@ -235,7 +237,7 @@ const Filter = () => {
 
                     <section className="panel tabular-nums">
                         <div className="panel-head flex-wrap py-2">
-                            <h2>{showAll ? "All entries" : applied.type === "income" ? "Income" : "Expenses"}
+                            <h2>{{income: "Income", expense: "Expenses", transfer: "Transfers", all: "All entries"}[applied.type]}
                                 {entries.length > 0 && ` · ${entries.length} result${entries.length !== 1 ? "s" : ""}`}</h2>
                             {entries.length > 0 && (
                                 <span aria-live="polite" className="flex flex-wrap items-center justify-end gap-2 min-w-0">
@@ -248,7 +250,7 @@ const Filter = () => {
                             )}
                         </div>
                         {!loading && entries.length === 0 && <p className="p-4 text-gray-600">Nothing matches these filters</p>}
-                        {showAll && entries.length > 0 && <Book rows={entries} className="border-0" />}
+                        {showAll && entries.length > 0 && <Book rows={onScreen} className="border-0" />}
                         {!showAll && entries.length > 0 && (
                             <table className="w-full table-fixed">
                                 <thead className="text-[13px] text-left">
@@ -261,13 +263,13 @@ const Filter = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="dot uppercase">
-                                    {entries.map((t) => (
+                                    {onScreen.map((t) => (
                                         <tr key={t.id} className="border-b border-[#C9D8E6]">
                                             <td className="px-4 py-3 text-sm whitespace-nowrap hidden sm:table-cell">{formatDate(t.date)}</td>
                                             <td className="px-4 py-3 truncate">{t.name}
                                                 <span className="block sm:hidden text-[13px] text-gray-600">{formatDate(t.date)}</span></td>
                                             <td className="px-4 py-3 text-sm truncate text-gray-600 hidden md:table-cell">{t.categoryName}</td>
-                                            <td className={`px-4 py-3 text-right whitespace-nowrap ${applied.type === "income" ? "text-[#1F6B3A]" : "text-[#8A1C1C]"}`}>
+                                            <td className={`px-4 py-3 text-right whitespace-nowrap ${{income: "text-[#1F6B3A]", expense: "text-[#8A1C1C]"}[applied.type] ?? ""}`}>
                                                 {signed(t.amount)}</td>
                                         </tr>
                                     ))}
@@ -283,20 +285,22 @@ const Filter = () => {
                             </p>
                         ))}
                         {loading && <p className="p-4 text-gray-600">Loading entries…</p>}
-                        {hasMore && !loading && (
+                        {entries.length > limit && (
                             <button type="button" className="w-full min-h-12 text-purple-700 underline cursor-pointer"
-                                    onClick={() => loadPage(applied, Math.round(transactions.length / PAGE_SIZE))}>
-                                Load more
+                                    onClick={() => setLimit((n) => n + PAGE_SIZE)}>
+                                Show more
                             </button>
                         )}
                     </section>
+
+                        {book && <Calendar rows={rows}/>}
 
                         <section className="panel">
                             <h2 className="panel-head">Excel reports</h2>
                             <ul className="text-sm">
                                 {[["income", "This month's income", () => download("income")],
                                     ["expense", "This month's expenses", () => download("expense")],
-                                    ["full", "Full report, with the dates and search above",
+                                    ["full", "Full report of all accounts, with the dates and search above",
                                         () => downloadFull("full", {startDate, endDate, keyword})]].map(([kind, name, start]) => (
                                     <li key={kind} aria-live="polite" className="flex flex-wrap items-center justify-end gap-x-2 px-4 min-h-12 border-b last:border-b-0 border-[#C9D8E6]">
                                         <span className="grow">{name}</span>

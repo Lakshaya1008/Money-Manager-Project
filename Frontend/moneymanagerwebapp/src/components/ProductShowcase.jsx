@@ -3,16 +3,19 @@ import {Link} from "react-router";
 import {passbookRows} from "../util/passbook.js";
 import {todayInputValue} from "../util/util.js";
 import {useSignedIn} from "../hooks/useSignedIn.js";
+import {loadPage} from "../util/pageLoad.js";
 
-const Charts = lazy(() => import("./Summary.jsx").then((m) => ({default: m.Charts})));
+const Charts = lazy(() => loadPage(() => import("./Summary.jsx")).then((m) => ({default: m.Charts})));
 
 // Made-up entries dated in the current month, so the real charts have something to draw.
 const month = todayInputValue().slice(0, 7);
-const entry = (id, day, categoryName, amount) => ({id, categoryName, amount, date: `${month}-${day}`});
+const entry = (id, day, categoryName, amount, type = "expense") =>
+    ({id, type, categoryName, amount, date: `${month}-${day}`, accountId: 1});
 const SAMPLE = passbookRows(
-    [entry(1, "01", "Salary", 44000), entry(2, "09", "Freelance", 6500)],
-    [entry(3, "02", "Rent", 12000), entry(4, "05", "Food", 1450), entry(5, "08", "Bills", 1840),
-        entry(6, "11", "Transport", 620), entry(7, "14", "Food", 980), entry(8, "18", "Shopping", 2300)]);
+    [entry(1, "01", "Salary", 44000, "income"), entry(2, "09", "Freelance", 6500, "income"),
+        entry(3, "02", "Rent", 12000), entry(4, "05", "Food", 1450), entry(5, "08", "Bills", 1840),
+        entry(6, "11", "Transport", 620), entry(7, "14", "Food", 980), entry(8, "18", "Shopping", 2300)],
+    [{id: 1, openingBalance: 0}]);
 
 // What the app does, one ruled line each: the feature, how it works, and what it looks like.
 const FEATURES = [
