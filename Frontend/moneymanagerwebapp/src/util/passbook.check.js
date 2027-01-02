@@ -1,7 +1,7 @@
 // Run: node src/util/passbook.check.js
 import assert from "node:assert/strict";
-import { NEW_OTHER, accountNumber, allEntries, chooseHead, columnsFit, guessCategory, moneyColumns, monthTotals,
-    parseLine, passbookRows, sameEntry, shiftMonth, spendingByHead, statementRows } from "./passbook.js";
+import {broughtForward, unusualSpending, NEW_OTHER, accountNumber, keyFor, sources, allEntries, chooseHead, columnsFit, guessCategory, moneyColumns, monthTotals,
+    openingOf, parseLine, passbookRows, sameEntry, shiftMonth, spendingByHead, statementRows, unbalanced } from "./passbook.js";
 import { deletesSettled, hiddenKeys, hide, sendDelete, unhide, watchHidden } from "./deletes.js";
 
 assert.deepEqual(parseLine("250 swiggy"), { type: "expense", amount: 250, name: "Swiggy", daysAgo: 0 });
@@ -15,11 +15,12 @@ assert.equal(guessCategory("Swiggy", cats, []), 1);
 assert.equal(guessCategory("Swiggy", cats, [{ name: "swiggy", categoryId: 2 }]), 2);
 assert.equal(guessCategory("Gift", cats, []), "");
 
-const rows = passbookRows(
-    [{ id: 1, amount: 0.3, date: "2025-01-01T00:00:00", createdAt: "a" }],
-    [{ id: 1, amount: 0.1, date: "2026-01-01T00:00:00", createdAt: "b" }],
-);
-assert.deepEqual(rows.map((r) => [r.key, r.balance]), [["expense-1", 0.2], ["income-1", 0.3]]);
+const cash = { id: 1, type: "CASH", openingBalance: 0, balance: 0.2 };
+const rows = passbookRows([
+    { id: 2, type: "expense", accountId: 1, amount: 0.1, date: "2026-01-01T00:00:00", createdAt: "b" },
+    { id: 1, type: "income", accountId: 1, amount: 0.3, date: "2025-01-01T00:00:00", createdAt: "a" },
+], [cash]);
+assert.deepEqual(rows.map((r) => [r.key, r.balance]), [["2", 0.2], ["1", 0.3]]);
 assert.deepEqual(monthTotals(rows, "2026-01"), { income: 0, expense: 0.1 });
 assert.equal(shiftMonth("2026-01", -1), "2025-12");
 assert.equal(shiftMonth("2025-12", 1), "2026-01");
@@ -81,7 +82,7 @@ assert.equal(chooseHead(undefined, "Gift", [], []), NEW_OTHER);
 const stored = ["0999-05-01", "1850-05-01", "1999-05-01", "2026-12-30", "2031-01-01"];
 const server = async ({ startDate = "2000-01-01", endDate = "2026-12-30", page }) =>
     ({ data: page ? [] : stored.filter((d) => d >= startDate && d <= endDate) });
-assert.deepEqual(await allEntries(server, "income"), stored);
+assert.deepEqual(await allEntries(server), stored);
 
 // category names that are also names of object properties
 assert.deepEqual(spendingByHead([{ categoryName: "constructor", amount: 0.1 }, { categoryName: "constructor", amount: 0.2 },
@@ -109,10 +110,26 @@ for (const line of ["500 emi cashback", "1200 advance refund", "800 loan receive
 assert.equal(shiftMonth("1000-01", -1), "0999-12");
 
 // Statements "All entries": each row keeps its true balance, however the list is narrowed or ordered
-const book = passbookRows(
-    [{ id: 1, name: "Pay", amount: 100, date: "2026-01-01T09:00:00" }],
-    [{ id: 1, name: "Tea", amount: 10, date: "2026-02-01T23:59:00" }, { id: 2, name: "Rent", amount: 50, date: "2031-03-01T00:00:00" }],
-);
+const book = passbookRows([
+    { id: 1, type: "income", accountId: 1, name: "Pay", amount: 100, date: "2026-01-01T09:00:00" },
+    { id: 2, type: "expense", accountId: 1, name: "Tea", amount: 10, date: "2026-02-01T23:59:00" },
+    { id: 3, type: "expense", accountId: 1, name: "Rent", amount: 50, date: "2031-03-01T00:00:00" },
+], [cash]);
+
+// accounts: a transfer moves money between them, a card is not money you have
+const accounts = [cash, { id: 2, type: "BANK", openingBalance: 1000, balance: 500 },
+    { id: 3, type: "CARD", openingBalance: 0, balance: -200 }];
+const moves = [
+    { id: 1, type: "transfer", accountId: 2, toAccountId: 1, amount: 500, date: "2026-01-01" },
+    { id: 2, type: "expense", accountId: 3, amount: 200, date: "2026-01-02" },
+];
+assert.deepEqual(passbookRows([...moves], accounts).map((r) => r.balance), [1000, 1000]);
+assert.deepEqual(passbookRows([...moves], accounts, 2).map((r) => [r.id, r.balance]), [[1, 500]]);
+assert.deepEqual(passbookRows([...moves], accounts, 3).map((r) => r.balance), [-200]);
+assert.equal(openingOf(accounts), 1000);
+assert.deepEqual(monthTotals(moves, "2026-01"), { income: 0, expense: 200 });
+assert.deepEqual(unbalanced(moves, [{ ...cash, balance: 500 }, accounts[1], accounts[2]]), []);
+assert.deepEqual(unbalanced(moves, [{ ...cash, balance: 0 }]).map((a) => a.id), [1]);
 const see = (options) => statementRows(book, options).map((r) => [r.name, r.balance]);
 assert.deepEqual(see({}), [["Rent", 40], ["Tea", 90], ["Pay", 100]]);
 assert.deepEqual(see({ sortOrder: "asc" }), [["Pay", 100], ["Tea", 90], ["Rent", 40]]);
@@ -168,4 +185,51 @@ assert.notEqual(hiddenKeys(), before); // a new set, so the page redraws
 unhide("income-1");
 assert.ok(!hiddenKeys().has("income-1"));
 stop();
+// brought forward: what was held before the oldest row shown, whichever way the list is ordered
+const ledger = [{id: 1, name: "Cash", type: "CASH", openingBalance: 100, balance: 120}];
+const newest = passbookRows([{id: 1, type: "income", accountId: 1, amount: 50, date: "2026-01-01"},
+    {id: 2, type: "expense", accountId: 1, amount: 30, date: "2026-01-02"}], ledger);
+assert.equal(broughtForward(newest, ledger, 0, "desc"), 100);
+assert.equal(broughtForward([...newest].reverse(), ledger, 0, "asc"), 100);
+assert.equal(broughtForward(newest.slice(0, 1), ledger, 0, "desc"), 150);
+// more than usual: over the 3 month average by more than 30% and by ₹500 or more, with 2 months of history
+const spend = (date, amount, categoryId = 1, type = "expense") => ({type, date, amount, categoryId, categoryName: "Food"});
+const threeMonths = [spend("2026-10-05", 4000), spend("2026-11-05", 4000), spend("2026-12-05", 4000)];
+const unusual = (now, past = threeMonths) => unusualSpending([...past, spend("2027-01-03", now)], "2027-01");
+assert.deepEqual(unusual(6200), [{id: 1, name: "Food", now: 6200, usual: 4000}]);
+assert.deepEqual(unusual(5200), []); // exactly 30% over
+assert.deepEqual(unusual(6200, threeMonths.slice(0, 1)), []); // one month of history
+assert.equal(unusual(6200, threeMonths.slice(0, 2)).length, 1);
+assert.deepEqual(unusual(899, [spend("2026-11-05", 600), spend("2026-12-05", 600)]), []); // ₹499 over the average of 400
+assert.deepEqual(unusualSpending([...threeMonths, spend("2027-01-03", 9000, 1, "transfer")], "2027-01"), []);
+
+// on the line: ₹500 over to the paisa shows, exactly 30% over does not
+const each = (amount) => ["2026-10-05", "2026-11-05", "2026-12-05"].map((date) => spend(date, amount));
+assert.equal(unusual(600.04, each(100.04)).length, 1);
+assert.equal(unusual(2168.53, each(1668.1)).length, 0);
+
+// money lent is not money you have: the All view drops by what went to the person
+const withRavi = [{id: 1, name: "Cash", type: "CASH", openingBalance: 5000}, {id: 2, name: "Ravi", type: "PERSON", openingBalance: 0}];
+const lent = [{id: 1, type: "transfer", accountId: 1, toAccountId: 2, amount: 500, date: "2027-01-02T10:00:00"}];
+assert.equal(passbookRows(lent, withRavi)[0].balance, 4500);
+assert.equal(passbookRows(lent, withRavi, 2)[0].balance, 500);
+
 console.log("passbook check ok");
+
+// a transfer says where it went, and is money in on the receiving account's tab
+const [sent] = passbookRows([...moves], accounts, 2);
+assert.equal(sent.categoryName, `${accounts[1].name} to ${accounts[0].name}`);
+// paying a card bill from cash takes money out; paying the other way brings it in
+const [billed] = passbookRows([{id: 9, type: "transfer", accountId: 3, toAccountId: 1, amount: 5, date: "2026-01-01"}], accounts);
+assert.equal(billed.incoming, true);
+// an open account and its cards can be picked; a closed one only for an entry already on it
+const wallet = [{id: 1, name: "HDFC", last4: "1234", paymentMethods: [{id: 7, label: "Debit card", last4: "8890"}]},
+    {id: 2, name: "Old", archived: true, paymentMethods: []}];
+assert.deepEqual(sources(wallet).map((s) => [s.value, s.label]),
+    [["1:0", "HDFC ••1234"], ["1:7", "HDFC · Debit card ••8890"]]);
+assert.equal(sources(wallet, 2).length, 3);
+// the same thing sent again keeps its key; a changed one gets a new key
+const ref = {};
+const first = keyFor(ref, {amount: 1});
+assert.equal(keyFor(ref, {amount: 1}), first);
+assert.notEqual(keyFor(ref, {amount: 2}), first);

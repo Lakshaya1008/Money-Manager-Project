@@ -37,7 +37,7 @@ The web app of Money Manager, built with **React 19**, **Vite** and **Tailwind C
 ### 👤 Profile and About
 - The first page of the passbook: account number, name, email, date of issue
 - Photo upload (Cloudinary) or DiceBear avatar, name and password change
-- Reminder and report emails on or off
+- Daily reminder and daily report emails, each on or off
 - About page with the maker's stamp
 
 ---

@@ -1,20 +1,26 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import PropTypes from "prop-types";
-import {sessionEnded} from "../util/session.js";
+import {API_ENDPOINTS} from "../util/apiEndpoints.js";
+import {forgetSessionRanOut, noteSessionRanOut} from "../util/session.js";
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AppContext = createContext(null);
 
+// Ends the cookie after a sign-out, and is tried again until the server has heard: signing out offline still counts.
+// Under the renewal lock, so that the cookie a renewal under way sets is the one ended. keepalive: the tab may close.
+const SIGN_OUT = "signOutPending";
+const endCookie = () => navigator.locks.request("renew", async () => {
+    if (!localStorage.getItem(SIGN_OUT) || localStorage.getItem("token")) return;
+    const response = await fetch(API_ENDPOINTS.LOGOUT, {method: "POST", credentials: "include", keepalive: true});
+    if (response.ok) localStorage.removeItem(SIGN_OUT);
+}).catch(() => {});
+
 export const AppContextProvider = ({ children }) => {
-    // Read first: a sign-in that has run out is dropped before any page takes it for one.
+    // A run-out access token still counts: the first request renews it from the refresh cookie.
     const [token, setToken] = useState(() => {
         const saved = localStorage.getItem("token");
-        if (saved && sessionEnded(saved)) {
-            localStorage.removeItem("token");
-            localStorage.removeItem("user");
-            return null;
-        }
-        return saved || null;
+        if (saved) forgetSessionRanOut(); // signed in, perhaps from another tab
+        return saved;
     });
 
     const [user, setUser] = useState(() => {
@@ -41,10 +47,12 @@ export const AppContextProvider = ({ children }) => {
     // in its useEffect dependency array — new references on every render caused
     // the effect to re-fire, triggering redundant GET /profile API calls.
     const login = useCallback((userData, jwtToken) => {
+        forgetSessionRanOut();
         setUser(userData);
         setToken(jwtToken);
         localStorage.setItem("user", JSON.stringify(userData));
         localStorage.setItem("token", jwtToken);
+        localStorage.removeItem(SIGN_OUT);
     }, []);
 
     const updateUser = useCallback((updatedUser) => {
@@ -60,13 +68,27 @@ export const AppContextProvider = ({ children }) => {
         setToken(null);
         localStorage.removeItem("user");
         localStorage.removeItem("token");
+        localStorage.setItem(SIGN_OUT, "1");
+        endCookie();
     }, []);
+
+    useEffect(() => {
+        endCookie();
+        window.addEventListener("online", endCookie);
+        return () => window.removeEventListener("online", endCookie);
+    }, []);
+
+    // Signing out because the sign-in ran out, which the sign-in page then says.
+    const expireSession = useCallback(() => {
+        clearUser();
+        noteSessionRanOut();
+    }, [clearUser]);
 
     // The server refused the sign-in on a page that stays put (see axiosConfig).
     useEffect(() => {
-        window.addEventListener("session-ended", clearUser);
-        return () => window.removeEventListener("session-ended", clearUser);
-    }, [clearUser]);
+        window.addEventListener("session-ended", expireSession);
+        return () => window.removeEventListener("session-ended", expireSession);
+    }, [expireSession]);
 
     return (
         <AppContext.Provider value={{ user, token, login, updateUser, clearUser }}>
