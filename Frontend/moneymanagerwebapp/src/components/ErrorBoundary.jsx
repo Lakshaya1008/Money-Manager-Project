@@ -20,7 +20,7 @@ class ErrorBoundary extends Component {
     render() {
         if (!this.state.failed) return this.props.children;
         return (
-            <div role="alert" className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
+            <div role="alert" className="min-h-svh flex flex-col items-center justify-center gap-4 p-6 text-center">
                 <p className="text-gray-700">
                     {navigator.onLine ? "This page could not load." : "You are offline. Check your connection, then reload."}
                 </p>

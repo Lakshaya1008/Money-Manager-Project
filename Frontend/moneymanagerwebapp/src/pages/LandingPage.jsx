@@ -16,7 +16,7 @@ const LandingPage = () => {
     }, [signedIn]);
 
     return (
-        <div className="min-h-screen">
+        <div className="min-h-svh">
             <Header />
             <main>
                 <HeroSection/>

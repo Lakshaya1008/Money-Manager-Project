@@ -26,7 +26,7 @@ const AuthCover = ({children}) => {
     const [to, label] = pathname === "/login" ? ["/signup", "Get started"] : ["/login", "Sign in"];
 
     return (
-        <div className="min-h-screen w-full grid grid-rows-[auto_1fr] lg:grid-rows-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <div className="min-h-svh w-full grid grid-rows-[auto_1fr] lg:grid-rows-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
             <aside className="bg-purple-900 text-white px-5 py-3 lg:p-12 lg:flex lg:flex-col lg:justify-between gap-8">
                 <Link to="/home" className="flex items-center gap-3 font-semibold text-lg">
                     <Logo className="h-10 w-10" /> Money Manager
